@@ -1,8 +1,9 @@
 # =============================================================================
 # Doctor_appointment.py — ระบบตารางนัดหมายแพทย์ (One system · One stop service)
 #
-# ทำงานร่วมกับ app.py โดยใช้ฐานข้อมูล ผู้ใช้ สิทธิ์ การชำระเงิน (Split Engine)
+# ทำงานร่วมกับ app.py: ใช้ฐานข้อมูล ผู้ใช้ สิทธิ์ การชำระเงิน (Split Engine)
 # กระเป๋าเงิน และเลข HN จาก OpenMRS ชุดเดียวกัน
+# ไฟล์นี้ไม่ import app.py — app.py ส่งทุกอย่างมาให้ผ่านตัวแปร core
 #
 # ผู้ป่วย  : จองนัดแบบปฏิทิน · ดูนัด · เลื่อนนัด · ยกเลิก (คืนเงินตามนโยบาย)
 # แพทย์    : ตารางรายวัน · รายสัปดาห์ · เช็กอิน/เริ่มตรวจ · ตั้งเวลาทำงานและปิดเวลา
@@ -10,6 +11,7 @@
 # แพลตฟอร์ม: ภาพรวมการนัดทั้งระบบ
 #
 # ตารางที่เพิ่ม: appt_details, appt_history, doctor_schedules, doctor_blocks
+# (app.py สร้างตารางเหล่านี้ให้ใน get_db() และลบให้เมื่อรีเซ็ต)
 # =============================================================================
 from __future__ import annotations
 
@@ -23,17 +25,18 @@ from datetime import date, datetime, time, timedelta, timezone
 import altair as alt
 import streamlit as st
 from sqlalchemy import Boolean, Column, DateTime, Integer, String, Text, UniqueConstraint, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, aliased
 
 # =============================================================================
 # 1. ตั้งค่าและนโยบาย
 # =============================================================================
 STRICT_TIME_RULES = False   # True = เช็กอินได้เฉพาะวันนัด และบันทึกไม่มาได้หลังเวลานัด 15 นาที
-REFUND_HOURS = 24           # ผู้ป่วยยกเลิกล่วงหน้าอย่างน้อยกี่ชั่วโมงจึงคืนเงิน
-RESCHEDULE_MIN_HOURS = 2    # ผู้ป่วยเลื่อนนัดได้ก่อนเวลานัดอย่างน้อยกี่ชั่วโมง
-MAX_RESCHEDULE = 2          # ผู้ป่วยเลื่อนนัดได้สูงสุดกี่ครั้ง
-BOOK_AHEAD_DAYS = 60        # จองล่วงหน้าได้ไกลสุดกี่วัน
-LEAD_MINUTES = 30           # ต้องจองก่อนเวลานัดอย่างน้อยกี่นาที
+REFUND_HOURS = 24
+RESCHEDULE_MIN_HOURS = 2
+MAX_RESCHEDULE = 2
+BOOK_AHEAD_DAYS = 60
+LEAD_MINUTES = 30
 DEFAULT_START, DEFAULT_END, DEFAULT_STEP = '09:00', '17:00', 15
 DEFAULT_WORKDAYS = range(0, 6)  # จันทร์–เสาร์
 
@@ -85,7 +88,7 @@ CSS = """
 
 
 # =============================================================================
-# 2. ตารางฐานข้อมูลเพิ่มเติม (ใช้ไฟล์ฐานข้อมูลเดียวกับ app.py)
+# 2. ตารางฐานข้อมูลเพิ่มเติม (ใช้ฐานข้อมูลเดียวกับ app.py)
 # =============================================================================
 def _uid() -> str:
     return uuid.uuid4().hex
@@ -154,13 +157,27 @@ class DoctorBlock(DBase):
 
 
 def ensure_tables(core) -> None:
-    engine, _ = core.get_db()
-    DBase.metadata.create_all(engine)
+    core.get_db()   # app.py สร้างตารางของไฟล์นี้ให้แล้วใน get_db() (ทำครั้งเดียวต่อการเปิดเซิร์ฟเวอร์)
 
 
 # =============================================================================
 # 3. ตัวช่วย
 # =============================================================================
+def _btn(container, label: str, **kwargs):
+    # ปุ่มเต็มความกว้าง ใช้ได้ทั้ง Streamlit รุ่นเก่า (use_container_width) และรุ่นใหม่ (width)
+    try:
+        return container.button(label, width='stretch', **kwargs)
+    except TypeError:
+        return container.button(label, use_container_width=True, **kwargs)
+
+
+def _chart(container, chart) -> None:
+    try:
+        container.altair_chart(chart, width='stretch')
+    except TypeError:
+        container.altair_chart(chart, use_container_width=True)
+
+
 def esc(value) -> str:
     return '' if value in (None, '') else html.escape(str(value))
 
@@ -220,7 +237,8 @@ def _pick_day(key: str, d: date) -> None:
 
 def _shift_month(mkey: str, step: int) -> None:
     m = st.session_state[mkey]
-    st.session_state[mkey] = (m + timedelta(days=32)).replace(day=1) if step > 0 else (m - timedelta(days=1)).replace(day=1)
+    st.session_state[mkey] = ((m + timedelta(days=32)).replace(day=1) if step > 0
+                              else (m - timedelta(days=1)).replace(day=1))
 
 
 def _shift_week(wkey: str, days: int) -> None:
@@ -237,8 +255,8 @@ def get_detail(db, appt_id: str) -> ApptDetail:
 
 
 def add_history(db, appt_id: str, action: str, from_value, to_value, actor_id) -> None:
-    db.add(ApptHistory(appointment_id=appt_id, action=action, from_value=str(from_value or ''),
-                       to_value=str(to_value or ''), actor_id=actor_id))
+    db.add(ApptHistory(appointment_id=appt_id, action=action[:32], from_value=str(from_value or '')[:64],
+                       to_value=str(to_value or '')[:64], actor_id=actor_id))
 
 
 # =============================================================================
@@ -321,12 +339,14 @@ def load_rows(db, core, start_utc: datetime, end_utc: datetime, tenant_id: str |
     if tenant_id:
         q = q.where(a_model.tenant_id == tenant_id)
     if provider_ids is not None:
+        if not provider_ids:
+            return []
         q = q.where(a_model.provider_id.in_(provider_ids))
     if patient_id:
         q = q.where(a_model.patient_id == patient_id)
     result = db.execute(q).all()
     appt_ids = [row[0].id for row in result]
-    patient_ids = {row[0].patient_id for row in result}
+    patient_ids = list({row[0].patient_id for row in result})
     details, hns = {}, {}
     if appt_ids:
         details = {d.appointment_id: d for d in db.execute(
@@ -386,7 +406,7 @@ def build_scope(db, core, ctx: dict) -> dict:
 # 6. การทำรายการ (เชื่อมกับการชำระเงินและกระเป๋าเงินใน app.py)
 # =============================================================================
 def _take(core, db, wallet, amount: float, txn: str, note: str, src: str) -> None:
-    # หักจาก Pending ก่อน ถ้าปลดยอดไปแล้วจึงหักจาก Available
+    # หักจาก Pending ก่อน ถ้าปลดยอดไปแล้วจึงหักจาก Available (ติดลบได้ = หนี้ที่หักจากรายได้รอบถัดไป)
     amount = round(amount, 2)
     if amount <= 0:
         return
@@ -418,25 +438,26 @@ def refund_consult(db, core, appt) -> float:
 
 def book(core, ctx, patient_user_id: str, pt_id: str, day: date, hhmm: str, mode: str,
          visit_type: str, symptoms: str, phone: str) -> tuple[bool, str]:
-    with core.db_session() as db:
-        pt = db.get(core.ProviderTenant, pt_id)
-        if pt is None:
-            return False, 'ไม่พบแพทย์ที่เลือก'
-        slots = availability(db, core, pt.provider_id, pt.tenant_id, day, day).get(day, [])
-        if not any(s['time'] == hhmm and s['state'] == 'FREE' for s in slots):
-            return False, 'ช่วงเวลานี้ไม่ว่างแล้ว กรุณาเลือกเวลาใหม่'
-        starts = core.th_to_utc(day, hhmm)
-        ok, msg = core.book_and_pay(db, {'user_id': patient_user_id}, pt_id, starts, mode, symptoms)
-        if not ok:
-            return ok, msg
-        appt = db.execute(select(core.Appointment).where(
-            core.Appointment.provider_id == pt.provider_id, core.Appointment.starts_at == starts,
-            core.Appointment.status == 'CONFIRMED').order_by(core.Appointment.created_at.desc())).scalars().first()
-        db.add(ApptDetail(appointment_id=appt.id, visit_type=visit_type, contact_phone=phone, flow_status='',
-                          patient_confirmed=False, reschedule_count=0, booked_by=ctx['user_id']))
-        add_history(db, appt.id, 'BOOKED', '', 'CONFIRMED', ctx['user_id'])
-        if ctx['user_id'] != patient_user_id:
-            core.audit(db, ctx['user_id'], pt.tenant_id, 'BOOK_ON_BEHALF', 'appointment', appt.id)
+    try:
+        with core.db_session() as db:
+            pt = db.get(core.ProviderTenant, pt_id)
+            if pt is None:
+                return False, 'ไม่พบแพทย์ที่เลือก'
+            slots = availability(db, core, pt.provider_id, pt.tenant_id, day, day).get(day, [])
+            if not any(s['time'] == hhmm and s['state'] == 'FREE' for s in slots):
+                return False, 'ช่วงเวลานี้ไม่ว่างแล้ว กรุณาเลือกเวลาใหม่'
+            starts = core.th_to_utc(day, hhmm)
+            ok, msg, appt_id = core.book_and_pay(db, {'user_id': patient_user_id}, pt_id, starts, mode, symptoms)
+            if not ok:
+                return False, msg
+            db.add(ApptDetail(appointment_id=appt_id, visit_type=visit_type, contact_phone=(phone or '')[:32],
+                              flow_status='', patient_confirmed=False, reschedule_count=0,
+                              booked_by=ctx['user_id']))
+            add_history(db, appt_id, 'BOOKED', '', 'CONFIRMED', ctx['user_id'])
+            if ctx['user_id'] != patient_user_id:
+                core.audit(db, ctx['user_id'], pt.tenant_id, 'BOOK_ON_BEHALF', 'appointment', appt_id)
+    except IntegrityError:
+        return False, 'ช่วงเวลานี้เพิ่งถูกจองไปเมื่อสักครู่ กรุณาเลือกเวลาใหม่'
     return True, msg
 
 
@@ -506,29 +527,33 @@ def act_cancel(core, ctx, appt_id: str, reason: str, by_patient: bool) -> tuple[
 
 
 def act_reschedule(core, ctx, appt_id: str, new_day: date, new_time: str, by_patient: bool) -> tuple[bool, str]:
-    with core.db_session() as db:
-        appt = db.get(core.Appointment, appt_id)
-        if appt is None or appt.status != 'CONFIRMED':
-            return False, 'นัดนี้เลื่อนไม่ได้แล้ว'
-        d = get_detail(db, appt_id)
-        if d.flow_status:
-            return False, 'ผู้ป่วยเช็กอินแล้ว เลื่อนนัดไม่ได้'
-        if by_patient:
-            hours = (appt.starts_at - core.utc_now()).total_seconds() / 3600
-            if hours < RESCHEDULE_MIN_HOURS:
-                return False, f'เลื่อนนัดได้ก่อนเวลานัดอย่างน้อย {RESCHEDULE_MIN_HOURS} ชั่วโมง'
-            if (d.reschedule_count or 0) >= MAX_RESCHEDULE:
-                return False, f'เลื่อนนัดครบ {MAX_RESCHEDULE} ครั้งแล้ว กรุณาติดต่อคลินิก'
-        slots = availability(db, core, appt.provider_id, appt.tenant_id, new_day, new_day).get(new_day, [])
-        if not any(s['time'] == new_time and s['state'] == 'FREE' for s in slots):
-            return False, 'ช่วงเวลานี้ไม่ว่างแล้ว'
-        old = appt.starts_at
-        appt.starts_at = core.th_to_utc(new_day, new_time)
-        d.reschedule_count = (d.reschedule_count or 0) + 1
-        d.patient_confirmed = False
-        add_history(db, appt_id, 'RESCHEDULE', core.fmt_dt(old), core.fmt_dt(appt.starts_at), ctx['user_id'])
-        core.audit(db, ctx['user_id'], appt.tenant_id, 'APPT_RESCHEDULE', 'appointment', appt_id,
-                   core.fmt_dt(old) + ' → ' + core.fmt_dt(appt.starts_at))
+    try:
+        with core.db_session() as db:
+            appt = db.get(core.Appointment, appt_id)
+            if appt is None or appt.status != 'CONFIRMED':
+                return False, 'นัดนี้เลื่อนไม่ได้แล้ว'
+            d = get_detail(db, appt_id)
+            if d.flow_status:
+                return False, 'ผู้ป่วยเช็กอินแล้ว เลื่อนนัดไม่ได้'
+            if by_patient:
+                hours = (appt.starts_at - core.utc_now()).total_seconds() / 3600
+                if hours < RESCHEDULE_MIN_HOURS:
+                    return False, f'เลื่อนนัดได้ก่อนเวลานัดอย่างน้อย {RESCHEDULE_MIN_HOURS} ชั่วโมง'
+                if (d.reschedule_count or 0) >= MAX_RESCHEDULE:
+                    return False, f'เลื่อนนัดครบ {MAX_RESCHEDULE} ครั้งแล้ว กรุณาติดต่อคลินิก'
+            slots = availability(db, core, appt.provider_id, appt.tenant_id, new_day, new_day).get(new_day, [])
+            if not any(s['time'] == new_time and s['state'] == 'FREE' for s in slots):
+                return False, 'ช่วงเวลานี้ไม่ว่างแล้ว'
+            old = appt.starts_at
+            appt.starts_at = core.th_to_utc(new_day, new_time)
+            d.reschedule_count = (d.reschedule_count or 0) + 1
+            d.patient_confirmed = False
+            add_history(db, appt_id, 'RESCHEDULE', core.fmt_dt(old), core.fmt_dt(appt.starts_at), ctx['user_id'])
+            core.audit(db, ctx['user_id'], appt.tenant_id, 'APPT_RESCHEDULE', 'appointment', appt_id,
+                       core.fmt_dt(old) + ' → ' + core.fmt_dt(appt.starts_at))
+            db.flush()
+    except IntegrityError:
+        return False, 'ช่วงเวลานี้เพิ่งถูกจองไปเมื่อสักครู่ กรุณาเลือกเวลาใหม่'
     return True, f'เลื่อนนัดเป็น {th_date(new_day)} เวลา {new_time} น. แล้ว'
 
 
@@ -567,6 +592,7 @@ def add_blocks(core, ctx, pid: str, tid: str, d1: date, d2: date, all_day: bool,
         return False, 'ปิดเวลาได้ครั้งละไม่เกิน 62 วัน'
     if not all_day and s >= e:
         return False, 'เวลาเริ่มต้องก่อนเวลาสิ้นสุด'
+    reason = (reason or '')[:255]
     count, overlaps = 0, 0
     with core.db_session() as db:
         sched = get_schedule(db, pid, tid)
@@ -608,6 +634,17 @@ def _delete_block(core, ctx, block_id: str) -> None:
 # =============================================================================
 # 7. ส่วนแสดงผล: จองนัด (ปฏิทิน)
 # =============================================================================
+def _staff_patients(core, scope) -> list:
+    # PDPA: เจ้าหน้าที่เห็นเฉพาะผู้ป่วยที่เคยนัดกับเทนแนนต์ของตัวเอง
+    with core.db_session() as db:
+        return db.execute(
+            select(core.Patient.id, core.Patient.user_id, core.User.full_name, core.User.email)
+            .join(core.User, core.User.id == core.Patient.user_id)
+            .join(core.Appointment, core.Appointment.patient_id == core.Patient.id)
+            .where(core.Appointment.tenant_id == scope['tenant_id'])
+            .distinct().order_by(core.User.full_name)).all()
+
+
 def render_booking(core, ctx, scope, key: str) -> None:
     ss = st.session_state
     staff = scope['kind'] != 'PATIENT'
@@ -624,24 +661,32 @@ def render_booking(core, ctx, scope, key: str) -> None:
         if staff:
             q = q.where(pt_model.tenant_id == scope['tenant_id'], pt_model.provider_id.in_(scope['provider_ids']))
         offers = db.execute(q).all()
-        patients = []
-        if staff:
-            patients = db.execute(select(core.Patient.id, core.Patient.user_id, core.User.full_name, core.User.email)
-                                  .join(core.User, core.User.id == core.Patient.user_id)
-                                  .order_by(core.User.full_name)).all()
     if not offers:
         st.info('ยังไม่มีแพทย์เปิดรับนัด (ผู้ให้บริการต้องผ่านการอนุมัติ KYC ก่อน)')
         return
 
     if staff:
+        patients = list(_staff_patients(core, scope))
+        search = st.text_input('ผู้ป่วยใหม่: ค้นหาด้วยอีเมล (พิมพ์ให้ครบทั้งอีเมล)',
+                               key=key + '_find').strip().lower()
+        if search:
+            with core.db_session() as db:
+                found = db.execute(
+                    select(core.Patient.id, core.Patient.user_id, core.User.full_name, core.User.email)
+                    .join(core.User, core.User.id == core.Patient.user_id)
+                    .where(core.User.email == search)).all()
+            if found:
+                patients = list(found) + [p for p in patients if p.user_id != found[0].user_id]
+            else:
+                st.warning('ไม่พบผู้ป่วยที่ใช้อีเมลนี้')
         if not patients:
-            st.info('ยังไม่มีผู้ป่วยในระบบ')
+            st.info('ยังไม่มีผู้ป่วยที่เคยนัดกับที่นี่ ค้นหาผู้ป่วยด้วยอีเมลด้านบน')
             return
         pmap = {p.user_id: p for p in patients}
         patient_user_id = st.selectbox('ผู้ป่วย', list(pmap), key=key + '_patient',
                                        format_func=lambda u: f'{pmap[u].full_name} · {pmap[u].email}')
         patient_id = pmap[patient_user_id].id
-        st.caption('ระบบจริงควรค้นหาผู้ป่วยด้วย HN / เลขบัตร / เบอร์โทร และบันทึกเหตุผลการเข้าถึงข้อมูล (PDPA)')
+        st.caption('การเข้าถึงข้อมูลผู้ป่วยถูกบันทึกใน Audit log (PDPA)')
     else:
         patient_user_id, patient_id = ctx['user_id'], scope['patient_id']
 
@@ -693,12 +738,10 @@ def render_booking(core, ctx, scope, key: str) -> None:
             ss[mkey] = first_month
         month = ss[mkey]
         n1, n2, n3 = st.columns([1, 3, 1])
-        n1.button('‹', key=key + '_mprev', on_click=_shift_month, args=(mkey, -1), disabled=month <= first_month,
-                  use_container_width=True)
+        _btn(n1, '‹', key=key + '_mprev', on_click=_shift_month, args=(mkey, -1), disabled=month <= first_month)
         n2.markdown(f"<div style='text-align:center;font-weight:700;font-size:1.05rem;padding-top:6px'>"
                     f"{MONTHS_TH[month.month - 1]} {month.year + 543}</div>", unsafe_allow_html=True)
-        n3.button('›', key=key + '_mnext', on_click=_shift_month, args=(mkey, 1), disabled=month >= last_month,
-                  use_container_width=True)
+        _btn(n3, '›', key=key + '_mnext', on_click=_shift_month, args=(mkey, 1), disabled=month >= last_month)
         weeks = calendar.Calendar(firstweekday=6).monthdatescalendar(month.year, month.month)
         with core.db_session() as db:
             avail = availability(db, core, o.provider_id, o.tenant_id, max(weeks[0][0], today),
@@ -714,9 +757,9 @@ def render_booking(core, ctx, scope, key: str) -> None:
                     cols[i].write('')
                     continue
                 free = sum(1 for s in avail.get(d, []) if s['state'] == 'FREE')
-                cols[i].button(str(d.day), key=f'{key}_d_{d.isoformat()}', disabled=free == 0,
-                               type='primary' if d == sel_day else 'secondary', use_container_width=True,
-                               on_click=_pick_day, args=(key, d), help=f'ว่าง {free} ช่วงเวลา' if free else None)
+                _btn(cols[i], str(d.day), key=f'{key}_d_{d.isoformat()}', disabled=free == 0,
+                     type='primary' if d == sel_day else 'secondary',
+                     on_click=_pick_day, args=(key, d), help=f'ว่าง {free} ช่วงเวลา' if free else None)
         st.caption('กดได้เฉพาะวันที่มีเวลาว่าง · วันที่แพทย์ไม่ออกตรวจหรือปิดเวลาไว้จะกดไม่ได้')
 
     sel_day = ss.get(key + '_day')
@@ -742,8 +785,8 @@ def render_booking(core, ctx, scope, key: str) -> None:
         for i in range(0, len(items), 8):
             cols = st.columns(8)
             for j, t in enumerate(items[i:i + 8]):
-                cols[j].button(t, key=f'{key}_t_{t}', type='primary' if t == sel_time else 'secondary',
-                               use_container_width=True, on_click=_set_state, args=(key + '_time', t))
+                _btn(cols[j], t, key=f'{key}_t_{t}', type='primary' if t == sel_time else 'secondary',
+                     on_click=_set_state, args=(key + '_time', t))
     if not sel_time or sel_time not in free:
         return
 
@@ -758,8 +801,8 @@ def render_booking(core, ctx, scope, key: str) -> None:
     if emr is None or not emr.openmrs_identifier:
         st.info('ผู้ป่วยยังไม่มีเวชระเบียน OpenMRS — ลงทะเบียนได้ที่ "พื้นที่ทำงานของฉัน" → เวชระเบียน (แนะนำทำก่อนวันนัด)')
     with st.form(key + '_form'):
-        phone = st.text_input('เบอร์โทรติดต่อ', value=prev_phone or '')
-        symptoms = st.text_area('อาการหรือเหตุผลที่นัด', placeholder='เช่น ไข้ ไอ เจ็บคอ มา 2 วัน')
+        phone = st.text_input('เบอร์โทรติดต่อ', value=prev_phone or '', max_chars=20)
+        symptoms = st.text_area('อาการหรือเหตุผลที่นัด', placeholder='เช่น ไข้ ไอ เจ็บคอ มา 2 วัน', max_chars=1000)
         agree = st.checkbox(f'รับทราบนโยบาย: ยกเลิกล่วงหน้าอย่างน้อย {REFUND_HOURS} ชั่วโมงคืนเงินเต็มจำนวน · '
                             f'เลื่อนนัดได้ {MAX_RESCHEDULE} ครั้ง (ก่อนนัดอย่างน้อย {RESCHEDULE_MIN_HOURS} ชั่วโมง) · '
                             'ไม่มาตามนัดไม่คืนเงิน')
@@ -842,7 +885,7 @@ def render_my_appointments(core, ctx, scope, key: str) -> None:
 
 
 # =============================================================================
-# 8. ส่วนแสดงผล: ตารางรายวัน (แบบตารางนัดคนไข้)
+# 8. ส่วนแสดงผล: ตารางรายวัน
 # =============================================================================
 DAILY_HEAD = ['เวลา', 'ชื่อผู้ป่วย', 'HN', 'เบอร์โทร', 'บริการ', 'ช่องทาง', 'แพทย์', 'สถานะ', 'หมายเหตุ']
 
@@ -952,8 +995,8 @@ def _action_panel(core, ctx, scope, rows: list[dict], key: str) -> None:
     if buttons:
         cols = st.columns(len(buttons))
         for col, (act, label) in zip(cols, buttons):
-            if col.button(label, key=f'{key}_{act}_{r["id"]}', use_container_width=True,
-                          type='primary' if act in ('CHECK_IN', 'START') else 'secondary'):
+            if _btn(col, label, key=f'{key}_{act}_{r["id"]}',
+                    type='primary' if act in ('CHECK_IN', 'START') else 'secondary'):
                 ok, msg = act_flow(core, ctx, r['id'], act)
                 core.flash(ok, msg)
     if r['code'] == 'CONFIRMED':
@@ -973,7 +1016,7 @@ def _action_panel(core, ctx, scope, rows: list[dict], key: str) -> None:
 
 
 # =============================================================================
-# 9. ส่วนแสดงผล: ตารางรายสัปดาห์ (แบบ Excel Appointment Schedule)
+# 9. ส่วนแสดงผล: ตารางรายสัปดาห์
 # =============================================================================
 def render_weekly(core, ctx, scope, key: str) -> None:
     pids = scope['provider_ids']
@@ -984,9 +1027,9 @@ def render_weekly(core, ctx, scope, key: str) -> None:
     if wkey not in st.session_state:
         st.session_state[wkey] = this_week
     c1, c2, c3, c4 = st.columns([1, 1, 1, 3])
-    c1.button('‹ สัปดาห์ก่อน', key=key + '_prev', on_click=_shift_week, args=(wkey, -7), use_container_width=True)
-    c2.button('สัปดาห์นี้', key=key + '_now', on_click=_set_state, args=(wkey, this_week), use_container_width=True)
-    c3.button('สัปดาห์ถัดไป ›', key=key + '_next', on_click=_shift_week, args=(wkey, 7), use_container_width=True)
+    _btn(c1, '‹ สัปดาห์ก่อน', key=key + '_prev', on_click=_shift_week, args=(wkey, -7))
+    _btn(c2, 'สัปดาห์นี้', key=key + '_now', on_click=_set_state, args=(wkey, this_week))
+    _btn(c3, 'สัปดาห์ถัดไป ›', key=key + '_next', on_click=_shift_week, args=(wkey, 7))
     days = [st.session_state[wkey] + timedelta(days=i) for i in range(7)]
     c4.markdown(f"<div style='padding-top:6px;font-weight:700'>{th_date(days[0])} – {th_date(days[-1])}</div>",
                 unsafe_allow_html=True)
@@ -1011,8 +1054,8 @@ def render_weekly(core, ctx, scope, key: str) -> None:
             r = cell_map.get((d, t))
             s = slot_map.get((d, t))
             if r is not None and r['tenant_id'] != scope['tenant_id']:
-                text = f'ติดนัด · {esc(r["tenant_name"])}' if scope['kind'] == 'DOCTOR' else 'ไม่ว่าง'
-                cells.append(f'<td><div class="da-cell" style="background:#F3F4F6;color:#6B7280">{text}</div></td>')
+                label_txt = f'ติดนัด · {esc(r["tenant_name"])}' if scope['kind'] == 'DOCTOR' else 'ไม่ว่าง'
+                cells.append(f'<td><div class="da-cell" style="background:#F3F4F6;color:#6B7280">{label_txt}</div></td>')
             elif r is not None:
                 label, bg, fg, icon, _ = STATUS[r['code']]
                 cells.append(f'<td><div class="da-cell" style="background:{bg};color:{fg}">{icon} '
@@ -1036,7 +1079,7 @@ def render_weekly(core, ctx, scope, key: str) -> None:
 
 
 # =============================================================================
-# 10. ส่วนแสดงผล: ภาพรวมและติดตามสถานะ (แบบ Notion Tracker)
+# 10. ส่วนแสดงผล: ภาพรวมและติดตามสถานะ
 # =============================================================================
 def render_overview(core, ctx, scope, key: str) -> None:
     today = core.today_th()
@@ -1076,7 +1119,7 @@ def render_overview(core, ctx, scope, key: str) -> None:
         center = alt.Chart(alt.Data(values=[{'t': str(len(rows))}])).mark_text(
             fontSize=36, fontWeight='bold').encode(text='t:N')
         g1.markdown('**นัดหมายแยกตามสถานะ**')
-        g1.altair_chart((donut + center).properties(height=300), use_container_width=True)
+        _chart(g1, (donut + center).properties(height=300))
         by_type: dict[str, int] = {}
         for r in rows:
             by_type[r['visit_label']] = by_type.get(r['visit_label'], 0) + 1
@@ -1085,7 +1128,7 @@ def render_overview(core, ctx, scope, key: str) -> None:
             x=alt.X('count:Q', title='จำนวนนัด'), y=alt.Y('type:N', title=None, sort='-x'),
             tooltip=['type:N', 'count:Q'])
         g2.markdown('**นัดหมายแยกตามประเภทบริการ**')
-        g2.altair_chart(bars.properties(height=300), use_container_width=True)
+        _chart(g2, bars.properties(height=300))
 
     def table(items: list[dict]) -> list[dict]:
         out = []
@@ -1164,7 +1207,7 @@ def render_settings(core, ctx, scope, key: str) -> None:
         e = c4.time_input('เวลาสิ้นสุด', value=time(13, 0), step=900)
         c5, c6 = st.columns(2)
         reason = c5.selectbox('เหตุผล', BLOCK_REASONS)
-        detail = c6.text_input('รายละเอียดเพิ่มเติม')
+        detail = c6.text_input('รายละเอียดเพิ่มเติม', max_chars=200)
         workdays_only = st.checkbox('เฉพาะวันที่ออกตรวจตามตาราง', value=True)
         add = st.form_submit_button('ปิดเวลา', type='primary')
     if add:

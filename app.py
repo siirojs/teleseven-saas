@@ -1,31 +1,20 @@
 # =============================================================================
-# Telemed Marketplace + OpenMRS — ฉบับสมบูรณ์ไฟล์เดียว สำหรับทดสอบบน localhost
+# Telemed Marketplace + OpenMRS — app.py (ไฟล์หลัก)
 #
-# แพลตฟอร์ม Telemedicine แบบ multi-tenant: คลินิก · แพทย์อิสระ · ร้านยา · ผู้ดูแลแพลตฟอร์ม
-# เวชระเบียนหลักเก็บใน OpenMRS (มาตรฐาน HL7 FHIR R4)
-#   - แนวทางที่ 1: ลงทะเบียนผู้ป่วยผ่าน API + ปุ่ม "เปิดเวชระเบียน (Open EMR)"
-#   - เสริมแนวทางที่ 3 บางส่วน: อ่านประวัติแพ้ยา/ยา (FHIR) และบันทึกสรุปการปรึกษา (REST)
+# ทำงานคู่กับ Doctor_appointment.py (ตารางนัดหมาย) เป็นระบบเดียว
+# ใช้ได้ทั้งบนเครื่องตัวเอง (SQLite + OpenMRS localhost) และบนเว็บจริง app.teleseven.org
 #
-# วิธีรัน
-#   pip install streamlit sqlalchemy requests
-#   streamlit run app.py
+# รันบนเครื่อง:   streamlit run app.py
+# รันบน Render:  streamlit run app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true
 #
-# ตั้งค่า OpenMRS (ถ้าไม่ตั้ง จะใช้ค่าเริ่มต้นด้านล่าง)
-#   export OPENMRS_URL=http://localhost/openmrs
-#   export OPENMRS_USER=admin
-#   export OPENMRS_PASSWORD=Admin123
-#
-# ฐานข้อมูล Telemed: SQLite ไฟล์ telemed_single.db (สร้างและใส่ข้อมูลตัวอย่างอัตโนมัติ)
-# รหัสผ่านบัญชีทดลองทั้งหมด: Demo@1234
-#
-# ลำดับส่วนในไฟล์
-#    1. ตั้งค่าระบบ               8. Business logic ของ Telemed
-#    2. ความปลอดภัย              9. OpenMRS client
-#    3. โมเดลฐานข้อมูล 26 ตาราง  10. Business logic ของเวชระเบียน
-#    4. การเชื่อมต่อฐานข้อมูล      11. ข้อมูลตัวอย่าง (seed)
-#    5. สิทธิ์และบทบาท            12. ตัวช่วยแสดงผล
-#    6. Split Engine              13. หน้าจอแต่ละ portal
-#    7. Fulfillment Router        14. Entry point
+# Environment variables (ไม่ตั้งก็ได้ จะใช้ค่าเริ่มต้นสำหรับเครื่องตัวเอง)
+#   DATABASE_URL      postgresql://...  (ไม่ตั้ง = SQLite ไฟล์ telemed_single.db)
+#   WEBSITE_URL       https://www.teleseven.org
+#   DEMO_MODE         1 = แสดงบัญชีทดลองและปุ่มล็อกอินคลิกเดียว / 0 = ปิด (ใช้งานจริง)
+#   DEMO_PASSWORD     รหัสผ่านบัญชีทดลอง (ค่าเริ่มต้น Demo@1234)
+#   ALLOW_RESET       1 = มีปุ่มล้างฐานข้อมูล (ค่าเริ่มต้น: เปิดบนเครื่อง ปิดบน Render)
+#   OPENMRS_ENABLED   1 / 0
+#   OPENMRS_URL, OPENMRS_SPA_URL, OPENMRS_USER, OPENMRS_PASSWORD
 # =============================================================================
 from __future__ import annotations
 
@@ -36,6 +25,7 @@ import json
 import math
 import os
 import secrets
+import types
 import uuid
 from contextlib import contextmanager
 from datetime import date, datetime, time, timedelta, timezone
@@ -49,6 +39,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -57,7 +48,10 @@ from sqlalchemy import (
     func,
     select,
 )
+from sqlalchemy import text as sa_text
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
+
+import Doctor_appointment as da
 
 st.set_page_config(page_title='Telemed Marketplace', page_icon='🩺', layout='wide')
 
@@ -65,32 +59,49 @@ st.set_page_config(page_title='Telemed Marketplace', page_icon='🩺', layout='w
 # 1. ตั้งค่าระบบ
 # =============================================================================
 BASE_DIR = Path(__file__).resolve().parent
+ON_RENDER = bool(os.getenv('RENDER'))   # Render ตั้งค่านี้ให้อัตโนมัติ
+
+
+def env_flag(name: str, default: bool) -> bool:
+    return os.getenv(name, '1' if default else '0').strip().lower() in ('1', 'true', 'yes', 'on')
+
+
 DB_PATH = BASE_DIR / 'telemed_single.db'
-DATABASE_URL = 'sqlite:///' + str(DB_PATH)
+DATABASE_URL = (os.getenv('DATABASE_URL') or '').strip() or 'sqlite:///' + str(DB_PATH)
+if DATABASE_URL.startswith('postgres://'):
+    DATABASE_URL = DATABASE_URL.replace('postgres://', 'postgresql://', 1)
+IS_SQLITE = DATABASE_URL.startswith('sqlite')
+
+DEMO_MODE = env_flag('DEMO_MODE', True)
+ALLOW_RESET = env_flag('ALLOW_RESET', not ON_RENDER)
+DEMO_PASSWORD = os.getenv('DEMO_PASSWORD', 'Demo@1234')
+WEBSITE_URL = (os.getenv('WEBSITE_URL')
+               or ('https://www.teleseven.org' if ON_RENDER else 'http://localhost:8000')).rstrip('/')
+
 TZ_TH = timezone(timedelta(hours=7))
-DEMO_PASSWORD = 'Demo@1234'
 PHARMACY_COMMISSION_PCT = 8.0   # แพลตฟอร์มหักจากค่ายาของร้านในเครือข่าย
 TAX_WITHHOLD_PCT = 3.0          # ภาษีหัก ณ ที่จ่าย
 SETTLE_DAYS = 2                 # เงินเข้า Pending แล้วปลดเป็น Available หลัง T+2
 SLA_MINUTES = 30                # ร้านยาต้องรับออเดอร์ภายในกี่นาที
 MAX_ROUTING_KM = 25.0           # ระยะไกลสุดที่ยอมให้จัดยา
 
-OPENMRS_URL = os.getenv('OPENMRS_URL', 'http://localhost/openmrs').rstrip('/')
-OPENMRS_SPA_URL = os.getenv('OPENMRS_SPA_URL', OPENMRS_URL + '/spa').rstrip('/')
+OPENMRS_URL = (os.getenv('OPENMRS_URL') or 'http://localhost/openmrs').rstrip('/')
+OPENMRS_SPA_URL = (os.getenv('OPENMRS_SPA_URL') or OPENMRS_URL + '/spa').rstrip('/')
 OPENMRS_USER = os.getenv('OPENMRS_USER', 'admin')
 OPENMRS_PASSWORD = os.getenv('OPENMRS_PASSWORD', 'Admin123')
+OPENMRS_ENABLED = env_flag('OPENMRS_ENABLED', (not ON_RENDER) or bool(os.getenv('OPENMRS_URL')))
 OMRS_REST = OPENMRS_URL + '/ws/rest/v1'
 OMRS_FHIR = OPENMRS_URL + '/ws/fhir2/R4'
-OMRS_TIMEOUT = (3, 20)                    # (เวลาเชื่อมต่อ, เวลารอคำตอบ) วินาที
-CIEL_TEXT_NOTE = '162169' + 'A' * 30      # CIEL concept: Text of encounter note
+OMRS_TIMEOUT = (3, 20)
+CIEL_TEXT_NOTE = '162169' + 'A' * 30
 OMRS_GENDERS = {'M': 'ชาย', 'F': 'หญิง', 'O': 'อื่น ๆ'}
 
 # =============================================================================
 # 2. ความปลอดภัย (รหัสผ่าน PBKDF2-SHA256)
 # =============================================================================
 _PBKDF2_ROUNDS = 200_000
-_SEP = ':'              # base64 ไม่มีเครื่องหมาย : จึงแยกกลับได้ถูกต้อง
-_LEGACY_SEP = chr(36)   # รองรับ hash รูปแบบเก่าจากไฟล์รุ่นแรก
+_SEP = ':'
+_LEGACY_SEP = chr(36)
 
 
 def hash_password(password: str) -> str:
@@ -114,15 +125,18 @@ def verify_password(password: str, stored: str | None) -> bool:
 
 
 # =============================================================================
-# 3. โมเดลฐานข้อมูล (26 ตาราง)
+# 3. โมเดลฐานข้อมูล
 # =============================================================================
 def new_id() -> str:
     return uuid.uuid4().hex
 
 
 def utc_now() -> datetime:
-    # เก็บเวลาเป็น UTC แบบไม่มี timezone เพื่อให้ SQLite เปรียบเทียบได้ตรง
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def clip(value: str | None, n: int) -> str:
+    return (value or '').strip()[:n]
 
 
 class Base(DeclarativeBase):
@@ -138,7 +152,6 @@ def fk(table: str) -> Column:
     return Column(String(32), ForeignKey(table + '.id'), index=True)
 
 
-# ---- Tenancy และ Identity ----
 class Plan(Mixin, Base):
     __tablename__ = 'plans'
     code = Column(String(32), unique=True, nullable=False)
@@ -150,13 +163,13 @@ class Plan(Mixin, Base):
 class Tenant(Mixin, Base):
     __tablename__ = 'tenants'
     slug = Column(String(64), unique=True, nullable=False)
-    type = Column(String(32), nullable=False)                 # PLATFORM, CLINIC, SOLO_DOCTOR, PHARMACY
+    type = Column(String(32), nullable=False)
     name = Column(String(255), nullable=False)
-    status = Column(String(32), default='ACTIVE')             # ACTIVE, PENDING_REVIEW, REJECTED
+    status = Column(String(32), default='ACTIVE')
     plan_code = Column(String(32))
-    share_pct = Column(Float, default=20.0)                   # ค่าธรรมเนียมแพลตฟอร์มจากค่าปรึกษา
-    fulfillment_mode = Column(String(16), default='NETWORK')  # OWN, NETWORK, HYBRID
-    parent_tenant_id = fk('tenants')                          # ร้านยาในเครือชี้กลับไปที่คลินิก
+    share_pct = Column(Float, default=20.0)
+    fulfillment_mode = Column(String(16), default='NETWORK')
+    parent_tenant_id = fk('tenants')
 
 
 class User(Mixin, Base):
@@ -176,7 +189,6 @@ class TenantMember(Mixin, Base):
     __table_args__ = (UniqueConstraint('user_id', 'tenant_id', 'role_code', name='uq_member_role'),)
 
 
-# ---- Provider ----
 class Provider(Mixin, Base):
     __tablename__ = 'providers'
     user_id = fk('users')
@@ -186,7 +198,6 @@ class Provider(Mixin, Base):
 
 
 class ProviderTenant(Mixin, Base):
-    # แพทย์ 1 คนผูกกับหลายเทนแนนต์ได้ แต่ละที่มีราคาและส่วนแบ่งของตัวเอง
     __tablename__ = 'provider_tenants'
     provider_id = fk('providers')
     tenant_id = fk('tenants')
@@ -197,7 +208,6 @@ class ProviderTenant(Mixin, Base):
     __table_args__ = (UniqueConstraint('provider_id', 'tenant_id', name='uq_provider_tenant'),)
 
 
-# ---- Patient และ Appointment ----
 class Patient(Mixin, Base):
     __tablename__ = 'patients'
     user_id = fk('users')
@@ -219,12 +229,17 @@ class Appointment(Mixin, Base):
     net_amount = Column(Float, default=0.0)
     symptoms = Column(Text)
     diagnosis = Column(Text)
+    # กันนัดซ้อน: แพทย์ 1 คนมีนัดที่ยังไม่ยกเลิกได้แค่ 1 นัดต่อช่วงเวลา (บังคับในระดับฐานข้อมูล)
+    __table_args__ = (
+        Index('uq_provider_active_slot', 'provider_id', 'starts_at', unique=True,
+              sqlite_where=sa_text("status != 'CANCELLED'"),
+              postgresql_where=sa_text("status != 'CANCELLED'")),
+    )
 
 
-# ---- Finance ----
 class Payment(Mixin, Base):
     __tablename__ = 'payments'
-    kind = Column(String(16), nullable=False)       # CONSULT หรือ DRUG
+    kind = Column(String(16), nullable=False)
     tenant_id = fk('tenants')
     patient_id = fk('patients')
     appointment_id = fk('appointments')
@@ -242,7 +257,6 @@ class Payment(Mixin, Base):
 
 
 class SplitSnapshot(Mixin, Base):
-    # เก็บกฎที่ใช้ ณ เวลาทำธุรกรรม ห้ามย้อนแก้
     __tablename__ = 'split_snapshots'
     payment_id = fk('payments')
     rules_json = Column(Text)
@@ -251,7 +265,7 @@ class SplitSnapshot(Mixin, Base):
 
 class Wallet(Mixin, Base):
     __tablename__ = 'wallets'
-    party_type = Column(String(16), nullable=False)   # PROVIDER, TENANT, PHARMACY
+    party_type = Column(String(16), nullable=False)
     party_id = Column(String(32), index=True, nullable=False)
     tenant_id = fk('tenants')
     pending = Column(Float, default=0.0)
@@ -280,7 +294,6 @@ class Payout(Mixin, Base):
     paid_at = Column(DateTime)
 
 
-# ---- Pharmacy และ Rx ----
 class DrugCatalog(Mixin, Base):
     __tablename__ = 'drug_catalog'
     sku = Column(String(32), unique=True, nullable=False)
@@ -357,7 +370,7 @@ class RxOrder(Mixin, Base):
     prescription_id = fk('prescriptions')
     patient_id = fk('patients')
     pharmacy_id = fk('pharmacies')
-    source = Column(String(16))                 # OWN หรือ NETWORK
+    source = Column(String(16))
     status = Column(String(32), default='AWAITING_PAYMENT')
     drug_amount = Column(Float, default=0.0)
     delivery_fee = Column(Float, default=0.0)
@@ -368,7 +381,6 @@ class RxOrder(Mixin, Base):
     reject_reason = Column(Text)
 
 
-# ---- Ops ----
 class KycSubmission(Mixin, Base):
     __tablename__ = 'tenant_kyc_submissions'
     tenant_id = fk('tenants')
@@ -390,17 +402,15 @@ class AuditLog(Mixin, Base):
     detail = Column(Text)
 
 
-# ---- เวชระเบียน OpenMRS ----
 class EmrPatientLink(Mixin, Base):
-    # ผูกผู้ป่วยในระบบ Telemed กับ Patient UUID ใน OpenMRS แบบ 1 ต่อ 1
     __tablename__ = 'emr_patient_links'
     patient_id = fk('patients')
     given_name = Column(String(128))
     family_name = Column(String(128))
     gender = Column(String(1))
-    birthdate = Column(String(10))          # YYYY-MM-DD
+    birthdate = Column(String(10))
     address = Column(Text)
-    consent_at = Column(DateTime)           # เวลาที่ผู้ป่วยให้ความยินยอม PDPA
+    consent_at = Column(DateTime)
     openmrs_uuid = Column(String(64), index=True)
     openmrs_identifier = Column(String(64))
     synced_at = Column(DateTime)
@@ -408,10 +418,9 @@ class EmrPatientLink(Mixin, Base):
 
 
 class EmrEncounterLink(Mixin, Base):
-    # คิวส่งบันทึกการปรึกษา (outbox) ส่งไม่ผ่านก็ยังเก็บไว้ให้ส่งซ้ำได้
     __tablename__ = 'emr_encounter_links'
     appointment_id = fk('appointments')
-    status = Column(String(16), default='PENDING')      # PENDING, SYNCED, FAILED
+    status = Column(String(16), default='PENDING')
     note_text = Column(Text)
     visit_uuid = Column(String(64))
     encounter_uuid = Column(String(64))
@@ -430,12 +439,20 @@ class EmrSyncLog(Mixin, Base):
 
 
 # =============================================================================
-# 4. การเชื่อมต่อฐานข้อมูล
+# 4. การเชื่อมต่อฐานข้อมูล (ตารางของ app.py + Doctor_appointment.py)
 # =============================================================================
+def _all_metadata() -> list:
+    return [Base.metadata, da.DBase.metadata]
+
+
 @st.cache_resource(show_spinner='กำลังเตรียมฐานข้อมูลและข้อมูลตัวอย่าง...')
 def get_db():
-    engine = create_engine(DATABASE_URL, connect_args={'check_same_thread': False})
-    Base.metadata.create_all(engine)   # สร้างเฉพาะตารางที่ยังไม่มี ข้อมูลเดิมไม่หาย
+    if IS_SQLITE:
+        engine = create_engine(DATABASE_URL, connect_args={'check_same_thread': False})
+    else:
+        engine = create_engine(DATABASE_URL, pool_pre_ping=True, pool_size=5, max_overflow=5, pool_recycle=300)
+    for md in _all_metadata():
+        md.create_all(engine)   # สร้างเฉพาะตารางที่ยังไม่มี ข้อมูลเดิมไม่หาย
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     with factory() as db:
         seed_if_empty(db)
@@ -459,9 +476,15 @@ def db_session():
 
 def reset_database() -> None:
     engine, _ = get_db()
-    engine.dispose()
-    get_db.clear()
-    DB_PATH.unlink(missing_ok=True)
+    if IS_SQLITE:
+        engine.dispose()
+        get_db.clear()
+        DB_PATH.unlink(missing_ok=True)
+    else:
+        for md in reversed(_all_metadata()):
+            md.drop_all(engine)
+        engine.dispose()
+        get_db.clear()
 
 
 # =============================================================================
@@ -499,9 +522,6 @@ def has_perm(ctx: dict, perm: str) -> bool:
 
 # =============================================================================
 # 6. Split Engine
-#    - ค่าธรรมเนียมแพลตฟอร์มคิดจากค่าปรึกษาเท่านั้น ค่ายาคิดคอมมิชชันแยก
-#    - ค่าส่งให้ร้านยาเต็มจำนวน
-#    - ตัวเลขทุกช่องต้องรวมกลับได้เท่ายอดสุทธิเสมอ
 # =============================================================================
 def calculate_split(
     *,
@@ -568,7 +588,6 @@ def split_table(split: dict) -> list[dict]:
 
 # =============================================================================
 # 7. Fulfillment Router
-#    กรองร้านตามโหมด → ตัดร้านที่ไม่มีสิทธิ์ยาควบคุมหรือยาไม่พอ → ให้คะแนน → เลือกอันดับ 1
 # =============================================================================
 W_DISTANCE, W_STOCK, W_PRIORITY, W_SLA = 0.40, 0.30, 0.20, 0.10
 
@@ -584,7 +603,7 @@ def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
 
 def score_candidate(distance_km: float, stock_ready: bool, priority: int, sla_score: float) -> float:
     distance_score = max(0.0, 1 - distance_km / MAX_ROUTING_KM)
-    priority_score = max(0.0, 1 - priority / 200)      # priority ยิ่งน้อยยิ่งสำคัญ
+    priority_score = max(0.0, 1 - priority / 200)
     return round(
         W_DISTANCE * distance_score
         + W_STOCK * (1.0 if stock_ready else 0.0)
@@ -656,7 +675,7 @@ def route_rx(db, tenant: Tenant, patient_lat: float, patient_lng: float,
 # 8. Business logic ของ Telemed
 # =============================================================================
 def audit(db, actor_id, tenant_id, action, entity_type=None, entity_id=None, detail=None) -> None:
-    db.add(AuditLog(actor_id=actor_id, tenant_id=tenant_id, action=action, entity_type=entity_type,
+    db.add(AuditLog(actor_id=actor_id, tenant_id=tenant_id, action=clip(action, 64), entity_type=entity_type,
                     entity_id=entity_id, detail=detail))
 
 
@@ -713,14 +732,14 @@ def login_user(email: str, password: str) -> dict | None:
 
 
 def register_patient(email: str, password: str, full_name: str) -> tuple[bool, str]:
-    email = (email or '').strip().lower()
-    if '@' not in email or len(password or '') < 8:
+    email = clip(email, 255).lower()
+    if '@' not in email or '.' not in email.split('@')[-1] or len(password or '') < 8:
         return False, 'อีเมลไม่ถูกต้อง หรือรหัสผ่านสั้นกว่า 8 ตัวอักษร'
     with db_session() as db:
         if db.execute(select(User.id).where(User.email == email)).first():
             return False, 'อีเมลนี้ถูกใช้แล้ว'
         platform = db.execute(select(Tenant).where(Tenant.slug == 'platform')).scalar_one()
-        user = User(email=email, full_name=full_name or email, password_hash=hash_password(password))
+        user = User(email=email, full_name=clip(full_name, 255) or email, password_hash=hash_password(password))
         db.add(user)
         db.flush()
         db.add(Patient(user_id=user.id, tenant_id=platform.id, address='กรุงเทพฯ', lat=13.765, lng=100.643))
@@ -739,34 +758,28 @@ def get_patient(db, user_id: str) -> Patient:
     return patient
 
 
-def booked_slots(provider_id: str, day: date) -> set[str]:
-    start = th_to_utc(day, '00:00')
-    end = start + timedelta(days=1)
-    with db_session() as db:
-        rows = db.execute(select(Appointment.starts_at).where(
-            Appointment.provider_id == provider_id, Appointment.status != 'CANCELLED',
-            Appointment.starts_at >= start, Appointment.starts_at < end)).all()
-    return {to_th(r.starts_at).strftime('%H:%M') for r in rows}
-
-
-def book_and_pay(db, ctx: dict, pt_id: str, starts_at: datetime, mode: str, symptoms: str) -> tuple[bool, str]:
+def book_and_pay(db, ctx: dict, pt_id: str, starts_at: datetime, mode: str,
+                 symptoms: str) -> tuple[bool, str, str | None]:
+    """จองนัดและชำระค่าปรึกษา คืนค่า (สำเร็จ, ข้อความ, appointment_id)"""
     pt = db.get(ProviderTenant, pt_id)
+    if pt is None:
+        return False, 'ไม่พบแพทย์ที่เลือก', None
     tenant = db.get(Tenant, pt.tenant_id)
     provider = db.get(Provider, pt.provider_id)
     if tenant.status != 'ACTIVE':
-        return False, 'ผู้ให้บริการนี้ยังไม่เปิดรับนัด'
+        return False, 'ผู้ให้บริการนี้ยังไม่เปิดรับนัด', None
     if db.execute(select(Appointment.id).where(Appointment.provider_id == provider.id,
                                                Appointment.starts_at == starts_at,
                                                Appointment.status != 'CANCELLED')).first():
-        return False, 'ช่วงเวลานี้ถูกจองไปแล้ว กรุณาเลือกเวลาใหม่'
+        return False, 'ช่วงเวลานี้ถูกจองไปแล้ว กรุณาเลือกเวลาใหม่', None
     patient = get_patient(db, ctx['user_id'])
     split = calculate_split(gross_amount=pt.price, platform_pct=tenant.share_pct, doctor_share_pct=pt.fee_share_pct)
 
     appt = Appointment(tenant_id=tenant.id, patient_id=patient.id, provider_id=provider.id, consult_mode=mode,
                        status='CONFIRMED', starts_at=starts_at, price=pt.price, net_amount=split['net_amount'],
-                       symptoms=symptoms)
+                       symptoms=(symptoms or '').strip())
     db.add(appt)
-    db.flush()
+    db.flush()   # ถ้ามีคนจองช่วงเดียวกันพร้อมกัน ฐานข้อมูลจะโยน IntegrityError ตรงนี้
     pay = Payment(kind='CONSULT', tenant_id=tenant.id, patient_id=patient.id, appointment_id=appt.id,
                   gross_amount=split['net_amount'], platform_fee=split['platform_total'],
                   doctor_amount=split['doctor_amount'], clinic_amount=split['clinic_amount'],
@@ -790,7 +803,7 @@ def book_and_pay(db, ctx: dict, pt_id: str, starts_at: datetime, mode: str, symp
                     f'ส่วนแบ่งคลินิกนัด {appt.id[:8]}', appt.id)
     audit(db, ctx['user_id'], tenant.id, 'BOOK_AND_PAY', 'appointment', appt.id, json.dumps(split))
     return True, (f'จองและชำระสำเร็จ {fmt_dt(starts_at)} · ชำระ {baht(split["net_amount"])} · '
-                  f'แพทย์ได้ {baht(split["doctor_amount"])} (เข้า Pending {baht(doctor_net)})')
+                  f'แพทย์ได้ {baht(split["doctor_amount"])} (เข้า Pending {baht(doctor_net)})'), appt.id
 
 
 def complete_consultation(db, ctx: dict, appt_id: str, diagnosis: str,
@@ -799,7 +812,7 @@ def complete_consultation(db, ctx: dict, appt_id: str, diagnosis: str,
     if appt is None or appt.status != 'CONFIRMED':
         return False, 'ไม่พบนัด หรือนัดนี้ปิดไปแล้ว'
     appt.status = 'COMPLETED'
-    appt.diagnosis = diagnosis or '-'
+    appt.diagnosis = (diagnosis or '').strip() or '-'
     audit(db, ctx['user_id'], appt.tenant_id, 'COMPLETE_CONSULT', 'appointment', appt.id)
     if not items:
         return True, 'ปิดการปรึกษาแล้ว (ไม่มีการสั่งยา)'
@@ -812,7 +825,7 @@ def complete_consultation(db, ctx: dict, appt_id: str, diagnosis: str,
     db.add(rx)
     db.flush()
     for drug_id, qty, dosage in items:
-        db.add(PrescriptionItem(prescription_id=rx.id, drug_id=drug_id, quantity=qty, dosage=dosage))
+        db.add(PrescriptionItem(prescription_id=rx.id, drug_id=drug_id, quantity=qty, dosage=clip(dosage, 255)))
 
     result = route_rx(db, tenant, patient.lat, patient.lng, [(d, q) for d, q, _ in items])
     best = result['best']
@@ -899,7 +912,7 @@ def pharmacy_action(db, ctx: dict, order_id: str, action: str, reason: str = '')
                                                    Payment.status == 'PAID')).scalar_one_or_none()
         if payment:
             payment.status = 'REFUNDED'
-        order.reject_reason = reason or 'ไม่ระบุเหตุผล'
+        order.reject_reason = (reason or '').strip() or 'ไม่ระบุเหตุผล'
     elif action == 'DELIVER':
         wallet_move(db, wallet, 'on_hold', -order.pharmacy_net, 'RELEASE_HOLD', 'ส่งยาถึงผู้ป่วยแล้ว', order.id)
         wallet_move(db, wallet, 'pending', order.pharmacy_net, 'DRUG_SALE', f'รอปิดยอด T+{SETTLE_DAYS}', order.id)
@@ -990,13 +1003,15 @@ def update_fulfillment_mode(db, ctx: dict, tenant_id: str, mode: str) -> tuple[b
 
 
 # =============================================================================
-# 9. OpenMRS client (REST + FHIR R4, เชื่อมแบบ server-to-server)
+# 9. OpenMRS client (REST + FHIR R4)
 # =============================================================================
 class OpenMRSError(Exception):
     pass
 
 
 def omrs_call(method: str, url: str, **kwargs) -> dict:
+    if not OPENMRS_ENABLED:
+        raise OpenMRSError('ยังไม่ได้เปิดใช้การเชื่อมต่อ OpenMRS บนเซิร์ฟเวอร์นี้')
     try:
         resp = requests.request(method, url, auth=(OPENMRS_USER, OPENMRS_PASSWORD), timeout=OMRS_TIMEOUT,
                                 headers={'Accept': 'application/json'}, **kwargs)
@@ -1016,6 +1031,8 @@ def omrs_call(method: str, url: str, **kwargs) -> dict:
 
 @st.cache_data(ttl=30, show_spinner=False)
 def omrs_online() -> tuple[bool, str]:
+    if not OPENMRS_ENABLED:
+        return False, 'ยังไม่ได้เปิดใช้การเชื่อมต่อ OpenMRS บนเซิร์ฟเวอร์นี้'
     try:
         data = omrs_call('GET', OMRS_REST + '/session')
     except OpenMRSError as exc:
@@ -1035,7 +1052,6 @@ def _pick(items: list[dict], preferred: list[str]) -> dict | None:
 
 @st.cache_data(ttl=600, show_spinner=False)
 def omrs_metadata() -> dict:
-    # ค้นหา UUID ของ metadata อัตโนมัติ ถ้าสร้างชื่อ Telemedicine ไว้ใน OpenMRS ระบบจะเลือกใช้ก่อน
     def results(path: str, **params) -> list[dict]:
         params.setdefault('v', 'default')
         return omrs_call('GET', OMRS_REST + path, params=params).get('results', [])
@@ -1092,7 +1108,6 @@ def omrs_create_patient(given: str, family: str, gender: str, birthdate: str, ad
 
 
 def omrs_push_consult(patient_uuid: str, note_text: str) -> tuple[str, str]:
-    # ใช้ Visit ที่แพทย์เปิดค้างไว้ใน OpenMRS ถ้ามี ถ้าไม่มีจะสร้าง Visit ใหม่แล้วปิดให้
     meta = omrs_metadata()
     now = utc_now()
     active = omrs_call('GET', OMRS_REST + '/visit', params={'patient': patient_uuid, 'includeInactive': 'false',
@@ -1159,10 +1174,10 @@ def omrs_encounters(patient_uuid: str) -> list[dict]:
     rows = []
     for r in _fhir_entries('/Encounter', {'subject': patient_uuid}):
         start = (r.get('period') or {}).get('start') or ''
-        types = r.get('type') or []
+        types_ = r.get('type') or []
         locs = r.get('location') or []
         rows.append({'วันเวลา': start[:16].replace('T', ' '),
-                     'ประเภท': _cc_text(types[0]) if types else '-',
+                     'ประเภท': _cc_text(types_[0]) if types_ else '-',
                      'สถานที่': ((locs[0].get('location') or {}).get('display') if locs else None) or '-'})
     rows.sort(key=lambda x: x['วันเวลา'], reverse=True)
     return rows
@@ -1180,7 +1195,6 @@ def emr_link(db, patient_id: str) -> EmrPatientLink | None:
 
 
 def emr_ensure_patient(patient_id: str) -> tuple[str | None, str]:
-    # คืน Patient UUID ของ OpenMRS ถ้ายังไม่มีจะสร้างให้ (ต้องมีข้อมูลและความยินยอมก่อน)
     with db_session() as db:
         link = emr_link(db, patient_id)
         if link is None or not link.given_name or not link.consent_at:
@@ -1215,8 +1229,8 @@ def emr_save_profile(ctx: dict, patient_id: str, given: str, family: str, gender
         if link is None:
             link = EmrPatientLink(patient_id=patient_id)
             db.add(link)
-        link.given_name = given.strip()
-        link.family_name = family.strip()
+        link.given_name = clip(given, 128)
+        link.family_name = clip(family, 128)
         link.gender = gender
         link.birthdate = birthdate.isoformat()
         link.address = (address or '').strip()
@@ -1225,7 +1239,7 @@ def emr_save_profile(ctx: dict, patient_id: str, given: str, family: str, gender
               'ยินยอมให้เก็บและใช้ข้อมูลสุขภาพในเวชระเบียน (PDPA)')
     patient_uuid, msg = emr_ensure_patient(patient_id)
     if patient_uuid is None:
-        return False, 'บันทึกข้อมูลไว้แล้ว แต่ส่งเข้า OpenMRS ไม่สำเร็จ: ' + msg
+        return False, 'บันทึกข้อมูลและความยินยอมไว้แล้ว แต่ยังส่งเข้า OpenMRS ไม่สำเร็จ: ' + msg
     return True, msg
 
 
@@ -1305,6 +1319,17 @@ def emr_retry_all() -> tuple[int, int]:
 # =============================================================================
 # 11. ข้อมูลตัวอย่าง (seed)
 # =============================================================================
+DEMO_ACCOUNTS = [
+    ('patient@demo.th', 'ผู้ป่วย', 'ลงทะเบียนเวชระเบียน จองคิว ชำระเงิน'),
+    ('doctor@demo.th', 'แพทย์ (2 เทนแนนต์)', 'แพทย์อิสระ + แพทย์ในคลินิก สลับได้'),
+    ('owner@clinic.demo.th', 'เจ้าของคลินิก', 'รายได้ ส่วนแบ่ง โหมดจัดยา'),
+    ('pharmacist@pharm.demo.th', 'เภสัชกรร้านเครือข่าย', 'ร้านยาใจดี'),
+    ('pharmacy@clinic.demo.th', 'เภสัชกรร้านในเครือ', 'ห้องยาคลินิกสมิติ'),
+    ('admin@platform.demo.th', 'ผู้ดูแลแพลตฟอร์ม', 'KYC ปิดยอด อนุมัติโอน สถานะ OpenMRS'),
+    ('newdoctor@demo.th', 'แพทย์รอ KYC', 'ทดสอบการอนุมัติเทนแนนต์'),
+]
+
+
 def seed_if_empty(db) -> None:
     if db.execute(select(Tenant.id).limit(1)).first():
         return
@@ -1417,6 +1442,7 @@ FULFILL_LABEL = {
 TENANT_TYPE_LABEL = {'PLATFORM': 'แพลตฟอร์ม', 'CLINIC': 'คลินิก', 'SOLO_DOCTOR': 'แพทย์อิสระ', 'PHARMACY': 'ร้านยา'}
 STATUS_LABEL = {
     'CONFIRMED': 'ยืนยันแล้ว', 'COMPLETED': 'ปรึกษาเสร็จ', 'CANCELLED': 'ยกเลิก',
+    'NO_SHOW': 'ไม่มาตามนัด', 'CHECKED_IN': 'มาแล้ว · รอตรวจ', 'IN_CONSULT': 'กำลังตรวจ',
     'AWAITING_PAYMENT': 'รอชำระค่ายา', 'PAID': 'ชำระแล้ว', 'ACCEPTED': 'ร้านยารับออเดอร์',
     'REJECTED': 'ปฏิเสธ', 'SHIPPED': 'กำลังจัดส่ง', 'DELIVERED': 'ส่งถึงแล้ว',
     'NO_PHARMACY': 'ไม่พบร้านยาที่จัดได้', 'REQUESTED': 'รออนุมัติ', 'REFUNDED': 'คืนเงินแล้ว',
@@ -1453,7 +1479,6 @@ def th_to_utc(day: date, hhmm: str) -> datetime:
 
 
 def flash(ok: bool, msg: str) -> None:
-    # เก็บข้อความไว้แสดงหลัง rerun (ต้องเรียกนอกบล็อก db_session เสมอ)
     st.session_state['_flash'] = (ok, msg)
     st.rerun()
 
@@ -1473,6 +1498,11 @@ def show_table(rows: list[dict], empty_text: str) -> None:
         st.dataframe(rows, hide_index=True)
     else:
         st.info(empty_text)
+
+
+def core_ns() -> types.SimpleNamespace:
+    # ส่งฟังก์ชันและโมเดลทั้งหมดของไฟล์นี้ให้ Doctor_appointment.py ใช้ร่วมกัน
+    return types.SimpleNamespace(**globals())
 
 
 def rx_items(db, prescription_id: str) -> list[dict]:
@@ -1513,13 +1543,14 @@ def wallet_panel(ctx: dict, party_type: str, party_id: str, tenant_id: str | Non
                              .order_by(Payout.created_at.desc())).scalars().all()
     c = st.columns(4)
     c[0].metric('ค้างรับ (Pending)', baht(wallet.pending), help=f'ปลดเป็น Available หลัง T+{SETTLE_DAYS}')
-    c[1].metric('พร้อมโอน (Available)', baht(wallet.available))
+    c[1].metric('พร้อมโอน (Available)', baht(wallet.available),
+                help='ถ้าติดลบ แปลว่ามีการคืนเงินหลังโอนออกไปแล้ว จะหักจากรายได้รอบถัดไป')
     c[2].metric('พักไว้ (On hold)', baht(wallet.on_hold), help='รอส่งยาถึงผู้ป่วย หรือมีข้อพิพาท')
     c[3].metric('ภาษีหัก ณ ที่จ่าย', baht(wallet.withheld))
 
     if allow_payout:
         with st.form('payout_' + wallet.id):
-            max_amount = float(max(round(wallet.available, 2), 0.0))
+            max_amount = float(max(round(wallet.available or 0.0, 2), 0.0))
             amount = st.number_input('ยอดที่ต้องการโอน (บาท)', min_value=0.0, max_value=max_amount,
                                      value=max_amount, step=100.0)
             submitted = st.form_submit_button('ขอโอนเงิน', type='primary', disabled=max_amount <= 0)
@@ -1540,15 +1571,15 @@ def wallet_panel(ctx: dict, party_type: str, party_id: str, tenant_id: str | Non
 # =============================================================================
 # 13. หน้าจอแต่ละ portal
 # =============================================================================
-DEMO_ACCOUNTS = [
-    ('patient@demo.th', 'ผู้ป่วย', 'ลงทะเบียนเวชระเบียน จองคิว ชำระเงิน'),
-    ('doctor@demo.th', 'แพทย์ (2 เทนแนนต์)', 'แพทย์อิสระ + แพทย์ในคลินิก สลับได้'),
-    ('owner@clinic.demo.th', 'เจ้าของคลินิก', 'รายได้ ส่วนแบ่ง โหมดจัดยา'),
-    ('pharmacist@pharm.demo.th', 'เภสัชกรร้านเครือข่าย', 'ร้านยาใจดี'),
-    ('pharmacy@clinic.demo.th', 'เภสัชกรร้านในเครือ', 'ห้องยาคลินิกสมิติ'),
-    ('admin@platform.demo.th', 'ผู้ดูแลแพลตฟอร์ม', 'KYC ปิดยอด อนุมัติโอน สถานะ OpenMRS'),
-    ('newdoctor@demo.th', 'แพทย์รอ KYC', 'ทดสอบการอนุมัติเทนแนนต์'),
-]
+PAGES: dict = {}   # เติมใน main() ทุกรอบ ใช้สำหรับ st.switch_page / st.page_link
+
+
+def require_login() -> dict | None:
+    ctx = st.session_state.get('ctx')
+    if not ctx:
+        st.info('กรุณาเข้าสู่ระบบก่อนใช้งานหน้านี้')
+        st.page_link(PAGES['login'], label='ไปหน้าเข้าสู่ระบบ', icon='🔐')
+    return ctx
 
 
 def page_home() -> None:
@@ -1562,35 +1593,42 @@ def page_home() -> None:
             .join(Provider, Provider.id == ProviderTenant.provider_id)
             .join(User, User.id == Provider.user_id)
             .join(Tenant, Tenant.id == ProviderTenant.tenant_id)
-            .where(Tenant.status == 'ACTIVE')
+            .where(Tenant.status == 'ACTIVE', ProviderTenant.status == 'ACTIVE')
         ).all()
     online, info = omrs_online()
     c = st.columns(4)
     c[0].metric('คลินิก', counts.get('CLINIC', 0))
     c[1].metric('แพทย์อิสระ', counts.get('SOLO_DOCTOR', 0))
     c[2].metric('ร้านยา', counts.get('PHARMACY', 0))
-    c[3].metric('OpenMRS', 'เชื่อมต่อแล้ว' if online else 'ยังไม่เชื่อมต่อ')
+    c[3].metric('OpenMRS', 'เชื่อมต่อแล้ว' if online else ('ยังไม่เชื่อมต่อ' if OPENMRS_ENABLED else 'ปิดใช้งาน'))
     if not online:
-        st.warning(f'ยังเชื่อม OpenMRS ไม่ได้: {info} — ส่วน Telemed ใช้งานได้ตามปกติ')
+        if OPENMRS_ENABLED:
+            st.warning(f'ยังเชื่อม OpenMRS ไม่ได้: {info} — ส่วน Telemed ใช้งานได้ตามปกติ')
+        else:
+            st.info('ระบบเวชระเบียน OpenMRS ยังไม่เปิดใช้งานบนเซิร์ฟเวอร์นี้ — ส่วน Telemed ใช้งานได้ตามปกติ')
+
+    if not st.session_state.get('ctx'):
+        st.page_link(PAGES['login'], label='เข้าสู่ระบบ / สมัครสมาชิก', icon='🔐')
 
     st.subheader('แพทย์ที่เปิดรับนัด')
-    st.dataframe([{'แพทย์': o.full_name, 'สาขา': o.specialty, 'ที่': o.name, 'ค่าปรึกษา': o.price}
-                  for o in offers], hide_index=True)
+    show_table([{'แพทย์': o.full_name, 'สาขา': o.specialty, 'ที่': o.name, 'ค่าปรึกษา': o.price}
+                for o in offers], 'ยังไม่มีแพทย์เปิดรับนัด')
 
+    if not DEMO_MODE:
+        return
     st.subheader('ลำดับการทดสอบแบบครบวงจร')
     st.markdown(
         '1. **admin@platform.demo.th** → แท็บ OpenMRS ตรวจว่าเชื่อมต่อได้\n'
         '2. **patient@demo.th** → แท็บเวชระเบียน ลงทะเบียนและให้ความยินยอม → ได้เลข OpenMRS ID\n'
         '3. ใน OpenMRS เปิด chart ผู้ป่วยรายนี้ แล้วเพิ่ม Allergy (เช่น Penicillins)\n'
-        '4. **patient** → จองคิว 2 นัด (แพทย์อิสระ 500 บาท และคลินิกสมิติ 800 บาท)\n'
-        '5. **doctor@demo.th** → ห้องตรวจจะแสดงประวัติแพ้ยาและปุ่ม Open EMR → ปิดการปรึกษาและสั่งยา\n'
+        '4. **patient** → จองนัด 2 นัด (แพทย์อิสระ 500 บาท และคลินิกสมิติ 800 บาท)\n'
+        '5. **doctor@demo.th** → ตารางนัดหมาย เช็กอิน → เริ่มตรวจ → ห้องตรวจ ปิดการปรึกษาและสั่งยา\n'
         '6. ตรวจใน OpenMRS แท็บ Visits ว่ามีบันทึกสรุปการปรึกษา\n'
         '7. **patient** → ชำระค่ายา → **เภสัชกร** รับ จัดส่ง ส่งถึง\n'
         '8. **admin** → ปิดยอด → **doctor** (แพทย์อิสระ) ขอโอน → **admin** อนุมัติ'
     )
     st.info('ลองสั่ง **ไดอะซีแพม (ยาควบคุม)** ในนัดของคลินิก: ห้องยาในเครือไม่มีสิทธิ์จ่าย ระบบจะส่งไปร้านเครือข่ายแทน')
-
-    st.subheader('บัญชีทดลอง (รหัสผ่าน Demo@1234)')
+    st.subheader(f'บัญชีทดลอง (รหัสผ่าน {DEMO_PASSWORD})')
     st.dataframe([{'อีเมล': e, 'บทบาท': r, 'ใช้ทดสอบ': d} for e, r, d in DEMO_ACCOUNTS], hide_index=True)
 
 
@@ -1599,31 +1637,35 @@ def do_login(email: str, password: str) -> None:
     if ctx:
         st.session_state.pop('tenant_switcher', None)
         st.session_state['ctx'] = ctx
-        st.rerun()
-    st.error('อีเมลหรือรหัสผ่านไม่ถูกต้อง (ถ้าใช้บัญชีทดลองแล้วเข้าไม่ได้ ให้รีเซ็ตข้อมูลที่ sidebar)')
+        st.switch_page(PAGES['portal'])
+    st.error('อีเมลหรือรหัสผ่านไม่ถูกต้อง')
 
 
 def page_login() -> None:
+    if st.session_state.get('ctx'):
+        st.switch_page(PAGES['portal'])
     st.title('เข้าสู่ระบบ')
     show_flash()
-    t1, t2, t3 = st.tabs(['บัญชีทดลอง (คลิกเดียว)', 'เข้าสู่ระบบ', 'สมัครผู้ป่วยใหม่'])
-    with t1:
-        for email, role, desc in DEMO_ACCOUNTS:
-            c1, c2 = st.columns([1, 3])
-            if c1.button(role, key='quick_' + email):
-                do_login(email, DEMO_PASSWORD)
-            c2.caption(f'{email} · {desc}')
-    with t2:
+    names = (['บัญชีทดลอง (คลิกเดียว)'] if DEMO_MODE else []) + ['เข้าสู่ระบบ', 'สมัครผู้ป่วยใหม่']
+    tabs = st.tabs(names)
+    if DEMO_MODE:
+        with tabs[0]:
+            for email, role, desc in DEMO_ACCOUNTS:
+                c1, c2 = st.columns([1, 3])
+                if c1.button(role, key='quick_' + email):
+                    do_login(email, DEMO_PASSWORD)
+                c2.caption(f'{email} · {desc}')
+    with tabs[-2]:
         with st.form('login_form'):
             email = st.text_input('อีเมล')
             password = st.text_input('รหัสผ่าน', type='password')
             submitted = st.form_submit_button('เข้าสู่ระบบ', type='primary')
         if submitted:
             do_login(email, password)
-    with t3:
+    with tabs[-1]:
         with st.form('register_form'):
-            name = st.text_input('ชื่อ นามสกุล')
-            reg_email = st.text_input('อีเมล', key='reg_email')
+            name = st.text_input('ชื่อ นามสกุล', max_chars=120)
+            reg_email = st.text_input('อีเมล', key='reg_email', max_chars=200)
             reg_password = st.text_input('รหัสผ่าน (อย่างน้อย 8 ตัว)', type='password', key='reg_pw')
             reg = st.form_submit_button('สมัครสมาชิก')
         if reg:
@@ -1637,8 +1679,8 @@ def emr_registration_form(ctx: dict, patient_id: str, key_prefix: str, default_n
     parts = (default_name or '').split()
     with st.form(f'emr_reg_{key_prefix}_{patient_id}'):
         c1, c2 = st.columns(2)
-        given = c1.text_input('ชื่อ', value=parts[0] if parts else '')
-        family = c2.text_input('นามสกุล', value=' '.join(parts[1:]))
+        given = c1.text_input('ชื่อ', value=parts[0] if parts else '', max_chars=120)
+        family = c2.text_input('นามสกุล', value=' '.join(parts[1:]), max_chars=120)
         c3, c4 = st.columns(2)
         gender = c3.selectbox('เพศ', list(OMRS_GENDERS), format_func=OMRS_GENDERS.get)
         birthdate = c4.date_input('วันเกิด', value=date(1990, 1, 1), min_value=date(1900, 1, 1),
@@ -1653,7 +1695,6 @@ def emr_registration_form(ctx: dict, patient_id: str, key_prefix: str, default_n
 
 
 def emr_doctor_panel(ctx: dict, appt: Appointment) -> list[dict]:
-    # แสดงข้อมูลเวชระเบียนในห้องตรวจ และคืนรายการแพ้ยาเพื่อใช้บังคับการยืนยันก่อนสั่งยา
     with st.container(border=True):
         st.markdown('**เวชระเบียน OpenMRS**')
         with db_session() as db:
@@ -1705,7 +1746,7 @@ def emr_patient_tab(ctx: dict, patient_id: str) -> None:
         emr_registration_form(ctx, patient_id, 'pt', ctx['full_name'])
         return
     if not link.openmrs_uuid:
-        st.warning('บันทึกข้อมูลแล้ว แต่ยังส่งเข้า OpenMRS ไม่สำเร็จ')
+        st.warning('บันทึกข้อมูลและความยินยอมแล้ว แต่ยังส่งเข้า OpenMRS ไม่สำเร็จ')
         if st.button('ลองส่งอีกครั้ง', key='emr_retry_patient'):
             patient_uuid, msg = emr_ensure_patient(patient_id)
             flash(patient_uuid is not None, msg)
@@ -1734,7 +1775,10 @@ def emr_patient_tab(ctx: dict, patient_id: str) -> None:
 
 
 def emr_admin_panel(ctx: dict) -> None:
-    st.caption(f'OpenMRS: {OPENMRS_URL} · บัญชีที่ใช้เชื่อมต่อ: {OPENMRS_USER}')
+    if OPENMRS_ENABLED:
+        st.caption(f'OpenMRS: {OPENMRS_URL} · บัญชีที่ใช้เชื่อมต่อ: {OPENMRS_USER}')
+    else:
+        st.caption('OpenMRS ปิดใช้งาน (ตั้ง OPENMRS_ENABLED=1 และ OPENMRS_URL ใน Environment เพื่อเปิด)')
     online, info = omrs_online()
     if online:
         st.success(f'เชื่อมต่อได้ · เข้าสู่ระบบเป็น {info}')
@@ -1782,88 +1826,27 @@ def emr_admin_panel(ctx: dict) -> None:
 def patient_portal(ctx: dict) -> None:
     st.title('พื้นที่ผู้ป่วย')
     show_flash()
+    st.markdown(da.CSS, unsafe_allow_html=True)
+    core = core_ns()
     with db_session() as db:
         patient_id = get_patient(db, ctx['user_id']).id
-    t1, t2, t3, t4, t5 = st.tabs(['จองคิว 4 ขั้น', 'นัดหมายของฉัน', 'ใบสั่งยาและออเดอร์ยา',
+        scope = da.build_scope(db, core, ctx)
+        link = emr_link(db, patient_id)
+    t1, t2, t3, t4, t5 = st.tabs(['จองนัดแพทย์', 'นัดหมายของฉัน', 'ใบสั่งยาและออเดอร์ยา',
                                   'ประวัติการชำระเงิน', 'เวชระเบียน (OpenMRS)'])
     with t1:
-        patient_booking(ctx, patient_id)
+        if link is None or not link.openmrs_uuid:
+            st.info('แนะนำให้ลงทะเบียนเวชระเบียนที่แท็บ "เวชระเบียน (OpenMRS)" ก่อน '
+                    'เพื่อให้แพทย์เห็นประวัติแพ้ยาและบันทึกผลการรักษาได้ครบถ้วน')
+        da.render_booking(core, ctx, scope, 'bk_portal')
     with t2:
-        patient_appointments(patient_id)
+        da.render_my_appointments(core, ctx, scope, 'my_portal')
     with t3:
         patient_orders(ctx, patient_id)
     with t4:
         patient_payments(patient_id)
     with t5:
         emr_patient_tab(ctx, patient_id)
-
-
-def patient_booking(ctx: dict, patient_id: str) -> None:
-    with db_session() as db:
-        link = emr_link(db, patient_id)
-        offers = db.execute(
-            select(ProviderTenant.id, ProviderTenant.price, ProviderTenant.fee_share_pct, ProviderTenant.provider_id,
-                   Tenant.name.label('tenant_name'), Tenant.share_pct, User.full_name, Provider.specialty)
-            .join(Tenant, Tenant.id == ProviderTenant.tenant_id)
-            .join(Provider, Provider.id == ProviderTenant.provider_id)
-            .join(User, User.id == Provider.user_id)
-            .where(Tenant.status == 'ACTIVE', ProviderTenant.status == 'ACTIVE')
-        ).all()
-    if link is None or not link.openmrs_uuid:
-        st.info('แนะนำให้ลงทะเบียนเวชระเบียนที่แท็บ "เวชระเบียน (OpenMRS)" ก่อน '
-                'เพื่อให้แพทย์เห็นประวัติแพ้ยาและบันทึกผลการรักษาได้ครบถ้วน')
-    if not offers:
-        st.info('ยังไม่มีแพทย์เปิดรับนัด')
-        return
-
-    st.subheader('ขั้นที่ 1 · เลือกแพทย์และช่องทาง')
-    labels = {o.id: f'{o.full_name} · {o.specialty} · {o.tenant_name} · {baht(o.price)}' for o in offers}
-    pt_id = st.selectbox('แพทย์ / คลินิก', list(labels), format_func=labels.get)
-    offer = next(o for o in offers if o.id == pt_id)
-    mode = st.radio('ช่องทางปรึกษา', list(MODE_LABEL), format_func=MODE_LABEL.get, horizontal=True)
-
-    st.subheader('ขั้นที่ 2 · เลือกวันและเวลา')
-    day = st.date_input('วันที่', value=today_th() + timedelta(days=1), min_value=today_th())
-    taken = booked_slots(offer.provider_id, day)
-    slots = [f'{h:02d}:{m:02d}' for h in range(9, 17) for m in (0, 15, 30, 45)]
-    free = [s for s in slots if s not in taken]
-    if day == today_th():
-        now_hhmm = datetime.now(TZ_TH).strftime('%H:%M')
-        free = [s for s in free if s > now_hhmm]
-    slot = None
-    if free:
-        slot = st.selectbox('เวลา (สล็อตละ 15 นาที)', free)
-    else:
-        st.warning('วันนี้ไม่มีเวลาว่างแล้ว ลองเลือกวันอื่น')
-
-    st.subheader('ขั้นที่ 3 · อาการเบื้องต้น')
-    symptoms = st.text_area('เล่าอาการให้แพทย์ทราบ', placeholder='เช่น ไข้ ไอ เจ็บคอ มา 2 วัน')
-
-    st.subheader('ขั้นที่ 4 · ตรวจสอบและชำระเงิน')
-    split = calculate_split(gross_amount=offer.price, platform_pct=offer.share_pct,
-                            doctor_share_pct=offer.fee_share_pct)
-    st.metric('ยอดชำระ', baht(split['net_amount']))
-    with st.expander('ดูการแบ่งเงินเบื้องหลัง (ความโปร่งใสของแพลตฟอร์ม)'):
-        st.dataframe(split_table(split), hide_index=True)
-    if st.button('ชำระเงิน (จำลอง PromptPay) และยืนยันนัด', type='primary', disabled=slot is None):
-        with db_session() as db:
-            ok, msg = book_and_pay(db, ctx, pt_id, th_to_utc(day, slot), mode, symptoms)
-        flash(ok, msg)
-
-
-def patient_appointments(patient_id: str) -> None:
-    with db_session() as db:
-        rows = db.execute(
-            select(Appointment, Tenant.name, User.full_name)
-            .join(Tenant, Tenant.id == Appointment.tenant_id)
-            .join(Provider, Provider.id == Appointment.provider_id)
-            .join(User, User.id == Provider.user_id)
-            .where(Appointment.patient_id == patient_id)
-            .order_by(Appointment.starts_at.desc())
-        ).all()
-    show_table([{'เวลานัด': fmt_dt(a.starts_at), 'แพทย์': doc, 'ที่': tname,
-                 'ช่องทาง': MODE_LABEL.get(a.consult_mode), 'ราคา': a.price, 'สถานะ': sl(a.status),
-                 'ผลวินิจฉัย': a.diagnosis or '-'} for a, tname, doc in rows], 'ยังไม่มีนัดหมาย')
 
 
 def patient_orders(ctx: dict, patient_id: str) -> None:
@@ -1920,7 +1903,9 @@ def doctor_portal(ctx: dict) -> None:
     if provider is None:
         st.info('บัญชีนี้ยังไม่ผูกกับโปรไฟล์แพทย์')
         return
-    t1, t2 = st.tabs(['นัดหมายและการรักษา', 'รายได้และขอโอน'])
+    st.page_link(PAGES['appointments'], label='เปิดตารางนัดหมาย (เช็กอิน · ตารางรายวัน/สัปดาห์ · ตั้งเวลาทำงาน)',
+                 icon='📅')
+    t1, t2 = st.tabs(['ห้องตรวจและการรักษา', 'รายได้และขอโอน'])
     with t1:
         doctor_appointments(ctx, provider, tenant)
     with t2:
@@ -1942,7 +1927,7 @@ def doctor_appointments(ctx: dict, provider: Provider, tenant: Tenant) -> None:
         ).all()
         drugs = db.execute(select(DrugCatalog).order_by(DrugCatalog.name_th)).scalars().all()
     if not rows:
-        st.info('ยังไม่มีนัดในเทนแนนต์นี้ ให้ผู้ป่วยจองคิวก่อน')
+        st.info('ยังไม่มีนัดในเทนแนนต์นี้ ให้ผู้ป่วยจองนัดก่อน')
         return
     st.dataframe([{'เวลา': fmt_dt(a.starts_at), 'ผู้ป่วย': name, 'ช่องทาง': MODE_LABEL.get(a.consult_mode),
                    'อาการ': a.symptoms, 'สถานะ': sl(a.status)} for a, name in rows], hide_index=True)
@@ -1971,7 +1956,7 @@ def doctor_appointments(ctx: dict, provider: Provider, tenant: Tenant) -> None:
         qty = c1.number_input('จำนวน ' + drug_map[did].name_th, min_value=1, max_value=100, value=10,
                               key=f'qty_{appt_id}_{did}')
         dosage = c2.text_input('วิธีใช้', value='ครั้งละ 1 เม็ด วันละ 3 ครั้ง หลังอาหาร',
-                               key=f'dose_{appt_id}_{did}')
+                               key=f'dose_{appt_id}_{did}', max_chars=250)
         items.append((did, int(qty), dosage))
 
     ack = True
@@ -1991,6 +1976,7 @@ def clinic_portal(ctx: dict) -> None:
     st.title('พื้นที่คลินิก')
     st.caption(ctx['tenant_name'])
     show_flash()
+    st.page_link(PAGES['appointments'], label='เปิดตารางนัดหมายของคลินิก', icon='📅')
     tid = ctx['tenant_id']
     t1, t2, t3, t4, t5 = st.tabs(['ภาพรวมและกระเป๋าเงิน', 'นัดหมาย', 'แพทย์และส่วนแบ่ง', 'การจัดยา', 'ธุรกรรม'])
 
@@ -2309,6 +2295,9 @@ def page_tools() -> None:
         tenants = db.execute(select(Tenant).where(Tenant.type.in_(['CLINIC', 'SOLO_DOCTOR']),
                                                   Tenant.status == 'ACTIVE')).scalars().all()
         drugs = db.execute(select(DrugCatalog).order_by(DrugCatalog.name_th)).scalars().all()
+    if not tenants or not drugs:
+        st.info('ยังไม่มีข้อมูลผู้สั่งยาหรือรายการยา')
+        return
     tmap = {t.id: t for t in tenants}
     dmap = {d.id: d for d in drugs}
     c1, c2 = st.columns(2)
@@ -2328,14 +2317,22 @@ def page_tools() -> None:
 
 
 def page_portal() -> None:
-    ctx = st.session_state.get('ctx')
+    ctx = require_login()
     if not ctx:
-        st.warning('กรุณาเข้าสู่ระบบ')
         return
-    portal = ROLE_PORTAL.get(ctx['role'])
     renderers = {'PATIENT': patient_portal, 'DOCTOR': doctor_portal, 'CLINIC': clinic_portal,
                  'PHARMACY': pharmacy_portal, 'PLATFORM': admin_portal}
-    renderers[portal](ctx)
+    renderer = renderers.get(ROLE_PORTAL.get(ctx['role']))
+    if renderer is None:
+        st.error('บทบาทนี้ยังไม่มีพื้นที่ทำงาน')
+        return
+    renderer(ctx)
+
+
+def page_appointments() -> None:
+    if not require_login():
+        return
+    da.render(core_ns())
 
 
 # =============================================================================
@@ -2349,6 +2346,17 @@ def _on_switch() -> None:
 
 def render_sidebar(ctx: dict | None) -> None:
     with st.sidebar:
+        st.link_button('← กลับหน้าเว็บไซต์ Teleseven', WEBSITE_URL)
+        st.page_link(PAGES['home'], label='หน้าแรก', icon='🏠')
+        if ctx:
+            st.page_link(PAGES['portal'], label='พื้นที่ทำงานของฉัน', icon='🧭')
+            if ROLE_PORTAL.get(ctx['role']) != 'PHARMACY':
+                st.page_link(PAGES['appointments'], label='ตารางนัดหมาย', icon='📅')
+        else:
+            st.page_link(PAGES['login'], label='เข้าสู่ระบบ / สมัครสมาชิก', icon='🔐')
+        st.page_link(PAGES['tools'], label='เครื่องมือจำลอง', icon='🧮')
+        st.divider()
+
         if ctx:
             st.markdown(f'**{ctx["full_name"]}**')
             st.caption(f'{ROLE_LABEL.get(ctx["role"], ctx["role"])} · {ctx["tenant_name"]}')
@@ -2360,41 +2368,43 @@ def render_sidebar(ctx: dict | None) -> None:
                              format_func=labels.get, key='tenant_switcher', on_change=_on_switch)
             if st.button('ออกจากระบบ'):
                 st.session_state.clear()
-                st.rerun()
+                st.switch_page(PAGES['home'])
         else:
             st.caption('เข้าสู่ระบบเพื่อใช้งานส่วนภายใน')
         st.divider()
+
         online, _ = omrs_online()
-        st.caption(('🟢' if online else '🔴') + ' OpenMRS: ' + OPENMRS_URL)
-        with st.expander('เครื่องมือนักพัฒนา'):
-            st.caption('ฐานข้อมูล Telemed: ' + DB_PATH.name)
-            st.caption('ข้อมูลใน OpenMRS จะไม่ถูกลบเมื่อรีเซ็ต')
-            if st.button('รีเซ็ตข้อมูลทดสอบทั้งหมด'):
-                reset_database()
-                st.session_state.clear()
-                st.rerun()
+        if OPENMRS_ENABLED:
+            st.caption(('🟢' if online else '🔴') + ' OpenMRS: ' + OPENMRS_URL)
+        else:
+            st.caption('⚪ OpenMRS: ปิดใช้งาน')
 
-
-def page_appointments() -> None:
-    import types
-
-    import Doctor_appointment
-    Doctor_appointment.render(types.SimpleNamespace(**globals()))
+        is_admin = bool(ctx) and ctx.get('role') == 'SUPER_ADMIN'
+        if ALLOW_RESET or is_admin:
+            with st.expander('เครื่องมือนักพัฒนา'):
+                st.caption('ฐานข้อมูล: ' + ('SQLite · ' + DB_PATH.name if IS_SQLITE else 'PostgreSQL'))
+                st.caption('โหมดทดลอง: ' + ('เปิด' if DEMO_MODE else 'ปิด'))
+                if ALLOW_RESET:
+                    st.caption('ข้อมูลใน OpenMRS จะไม่ถูกลบเมื่อรีเซ็ต')
+                    if st.button('รีเซ็ตข้อมูลทดสอบทั้งหมด'):
+                        reset_database()
+                        st.session_state.clear()
+                        st.switch_page(PAGES['home'])
 
 
 def main() -> None:
     get_db()
-    ctx = st.session_state.get('ctx')
-    pages = [st.Page(page_home, title='หน้าแรก', icon='🏠', default=not ctx)]
-    if ctx:
-        pages.append(st.Page(page_portal, title='พื้นที่ทำงานของฉัน', icon='🧭', default=True))
-        pages.append(st.Page(page_appointments, title='ตารางนัดหมาย', icon='📅', url_path='appointments'))
-    else:
-        pages.append(st.Page(page_login, title='เข้าสู่ระบบ', icon='🔐'))
-    pages.append(st.Page(page_tools, title='เครื่องมือจำลอง', icon='🧮'))
-    page = st.navigation(pages)
+    PAGES.clear()
+    PAGES.update({
+        'home': st.Page(page_home, title='หน้าแรก', icon='🏠', default=True),
+        'login': st.Page(page_login, title='เข้าสู่ระบบ', icon='🔐', url_path='login'),
+        'portal': st.Page(page_portal, title='พื้นที่ทำงานของฉัน', icon='🧭', url_path='portal'),
+        'appointments': st.Page(page_appointments, title='ตารางนัดหมาย', icon='📅', url_path='appointments'),
+        'tools': st.Page(page_tools, title='เครื่องมือจำลอง', icon='🧮', url_path='tools'),
+    })
+    page = st.navigation(list(PAGES.values()), position='hidden')
+    render_sidebar(st.session_state.get('ctx'))
     page.run()
-    render_sidebar(ctx)
 
 
 main()
