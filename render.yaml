@@ -1,0 +1,32 @@
+services:
+  # 1. หน้าเว็บไซต์หลัก (Static Website สำหรับ www.teleseven.org)
+  - type: web
+    name: teleseven-website
+    runtime: static
+    buildCommand: echo "Static site ready"
+    staticPublishPath: ./website
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+
+  # 2. ระบบแอปพลิเคชัน Streamlit (สำหรับ app.teleseven.org)
+  - type: web
+    name: teleseven-app
+    runtime: python
+    plan: starter
+    region: singapore
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    startCommand: streamlit run app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true
+    healthCheckPath: /_stcore/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.11
+      - key: APP_ENV
+        value: production
+      - key: DEFAULT_TIMEZONE
+        value: Asia/Bangkok
+      - key: DEFAULT_CURRENCY
+        value: THB
+      - key: SESSION_SECRET
+        generateValue: true
