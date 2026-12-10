@@ -864,7 +864,7 @@ def render_booking(core, ctx, scope, key: str) -> None:
             type='primary',
             use_container_width=True,
         )
-
+        st.stop()
         digits = ''.join(ch for ch in phone if ch.isdigit())
         if not agree:
             st.error('กรุณายอมรับนโยบายการนัดหมาย')
