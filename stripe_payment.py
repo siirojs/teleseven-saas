@@ -23,7 +23,6 @@ def create_booking_checkout(
 
     params = {
         "mode": "payment",
-        "payment_method_types": ["promptpay", "card"],
         "line_items": [
             {
                 "price_data": {
