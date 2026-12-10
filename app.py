@@ -2330,9 +2330,22 @@ def page_portal() -> None:
 
 
 def page_appointments() -> None:
+    if not st.session_state.get('ctx') and st.query_params.get('payment') == 'success':
+        sid = st.query_params.get('session_id')
+        if sid:
+            try:
+                from stripe_payment import verify_checkout_session
+                res = verify_checkout_session(sid)
+                uid = (res.get('metadata') or {}).get('patient_user_id')
+                if uid:
+                    with db_session() as db:
+                        st.session_state['ctx'] = build_ctx(db, int(uid))
+            except Exception:
+                pass
     if not require_login():
         return
     da.render(core_ns())
+
 
 
 # =============================================================================
