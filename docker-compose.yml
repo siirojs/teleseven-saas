@@ -1,0 +1,101 @@
+services:
+  # 1. Reverse Proxy + SSL อัตโนมัติ + Landing Page
+  caddy:
+    image: caddy:2-alpine
+    container_name: teleseven-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./website:/srv/website:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - teleseven-net
+
+  # 2. ตัวแอปพลิเคชันหลัก (Streamlit)
+  teleseven-app:
+    build: .
+    container_name: teleseven-app
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - OPENMRS_ENABLED=1
+      - OPENMRS_URL=http://openmrs-gateway/openmrs
+      - OPENMRS_SPA_URL=https://app.teleseven.org/openmrs/spa
+    volumes:
+      - ./telemed_single.db:/app/telemed_single.db
+    depends_on:
+      - openmrs-gateway
+    networks:
+      - teleseven-net
+
+  # 3. ฐานข้อมูล OpenMRS (MariaDB)
+  openmrs-db:
+    image: mariadb:10.11
+    container_name: openmrs-db
+    restart: unless-stopped
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    environment:
+      - MYSQL_DATABASE=openmrs
+      - MYSQL_USER=openmrs
+      - MYSQL_PASSWORD=${OPENMRS_DB_PASSWORD}
+      - MYSQL_ROOT_PASSWORD=${OPENMRS_DB_PASSWORD}
+    volumes:
+      - openmrs_db_data:/var/lib/mysql
+    networks:
+      - teleseven-net
+
+  # 4. ระบบ OpenMRS Backend (จำกัด RAM เหมาะสำหรับ t3.medium 4GB)
+  openmrs-backend:
+    image: openmrs/openmrs-reference-application-3-backend:latest
+    container_name: openmrs-backend
+    restart: unless-stopped
+    environment:
+      - OMRS_DB=mysql
+      - OMRS_DB_HOSTNAME=openmrs-db
+      - OMRS_DB_NAME=openmrs
+      - OMRS_DB_USERNAME=openmrs
+      - OMRS_DB_PASSWORD=${OPENMRS_DB_PASSWORD}
+      - OMRS_JAVA_MEMORY_OPTS=-Xmx1536m -Xms512m
+    depends_on:
+      - openmrs-db
+    volumes:
+      - openmrs_data:/openmrs/data
+    networks:
+      - teleseven-net
+
+  # 5. OpenMRS Frontend (SPA)
+  openmrs-frontend:
+    image: openmrs/openmrs-reference-application-3-frontend:latest
+    container_name: openmrs-frontend
+    restart: unless-stopped
+    environment:
+      - SPA_PATH=/openmrs/spa
+      - API_URL=/openmrs
+    networks:
+      - teleseven-net
+
+  # 6. OpenMRS Gateway
+  openmrs-gateway:
+    image: openmrs/openmrs-reference-application-3-gateway:latest
+    container_name: openmrs-gateway
+    restart: unless-stopped
+    depends_on:
+      - openmrs-backend
+      - openmrs-frontend
+    networks:
+      - teleseven-net
+
+volumes:
+  caddy_data:
+  caddy_config:
+  openmrs_db_data:
+  openmrs_data:
+
+networks:
+  teleseven-net:
+    driver: bridge

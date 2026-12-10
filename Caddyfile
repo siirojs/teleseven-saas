@@ -1,0 +1,17 @@
+teleseven.org, www.teleseven.org {
+    root * /srv/website
+    file_server
+    encode gzip
+}
+
+app.teleseven.org {
+    # ส่งเส้นทาง /openmrs ทั้งหมดไปที่ OpenMRS Gateway
+    handle /openmrs* {
+        reverse_proxy openmrs-gateway:80
+    }
+
+    # เส้นทางที่เหลือทั้งหมดส่งไปที่แอป Streamlit
+    handle {
+        reverse_proxy teleseven-app:8501
+    }
+}
