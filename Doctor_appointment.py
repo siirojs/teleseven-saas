@@ -27,6 +27,7 @@ import streamlit as st
 from sqlalchemy import Boolean, Column, DateTime, Integer, String, Text, UniqueConstraint, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, aliased
+from stripe_payment import create_booking_checkout, is_stripe_enabled, verify_checkout_session
 
 # =============================================================================
 # 1. ตั้งค่าและนโยบาย
@@ -800,14 +801,70 @@ def render_booking(core, ctx, scope, key: str) -> None:
         unsafe_allow_html=True)
     if emr is None or not emr.openmrs_identifier:
         st.info('ผู้ป่วยยังไม่มีเวชระเบียน OpenMRS — ลงทะเบียนได้ที่ "พื้นที่ทำงานของฉัน" → เวชระเบียน (แนะนำทำก่อนวันนัด)')
+    use_stripe = is_stripe_enabled()
+    btn_label = (
+        f'ไปหน้าชำระเงิน {core.baht(o.price)} (PromptPay / บัตรเครดิต)'
+        if use_stripe
+        else f'ชำระ {core.baht(o.price)} (จำลอง PromptPay) และยืนยันนัด'
+    )
+
     with st.form(key + '_form'):
         phone = st.text_input('เบอร์โทรติดต่อ', value=prev_phone or '', max_chars=20)
-        symptoms = st.text_area('อาการหรือเหตุผลที่นัด', placeholder='เช่น ไข้ ไอ เจ็บคอ มา 2 วัน', max_chars=1000)
+        symptoms = st.text_area('อาการหรือเหตุผลที่นัด', placeholder='เช่น ไข้ ไอ เจ็บคอ มา 2 วัน', max_chars=480)
         agree = st.checkbox(f'รับทราบนโยบาย: ยกเลิกล่วงหน้าอย่างน้อย {REFUND_HOURS} ชั่วโมงคืนเงินเต็มจำนวน · '
                             f'เลื่อนนัดได้ {MAX_RESCHEDULE} ครั้ง (ก่อนนัดอย่างน้อย {RESCHEDULE_MIN_HOURS} ชั่วโมง) · '
                             'ไม่มาตามนัดไม่คืนเงิน')
-        submitted = st.form_submit_button(f'ชำระ {core.baht(o.price)} (จำลอง PromptPay) และยืนยันนัด', type='primary')
+        submitted = st.form_submit_button(btn_label, type='primary')
+
+    pay_url_key = key + '_stripe_url'
+
     if submitted:
+        digits = ''.join(ch for ch in phone if ch.isdigit())
+        if not agree:
+            st.error('กรุณายอมรับนโยบายการนัดหมาย')
+        elif len(digits) not in (9, 10):
+            st.error('กรุณากรอกเบอร์โทร 9–10 หลัก')
+        elif not use_stripe:
+            ok, msg = book(core, ctx, patient_user_id, pt_id, sel_day, sel_time, mode, visit_type,
+                           symptoms, phone.strip())
+            if ok:
+                _reset_pick(key)
+            core.flash(ok, msg)
+        else:
+            # ดึงอีเมลผู้ป่วยเพื่อให้ Stripe ส่งใบเสร็จอัตโนมัติ
+            with core.db_session() as db:
+                u = db.get(core.User, patient_user_id)
+                patient_email = u.email if u else None
+            try:
+                checkout_url = create_booking_checkout(
+                    service_name=f'ค่าปรึกษาแพทย์: {o.full_name} ({th_date(sel_day)} {sel_time} น.)',
+                    amount_thb=o.price,
+                    patient_email=patient_email,
+                    metadata={
+                        'patient_user_id': patient_user_id,
+                        'booked_by': ctx['user_id'],
+                        'pt_id': pt_id,
+                        'day': sel_day.isoformat(),
+                        'hhmm': sel_time,
+                        'mode': mode,
+                        'visit_type': visit_type,
+                        'symptoms': symptoms.strip(),
+                        'phone': phone.strip(),
+                    },
+                )
+                ss[pay_url_key] = checkout_url
+            except Exception as exc:
+                st.error(f'ไม่สามารถสร้างหน้าชำระเงิน Stripe ได้: {exc}')
+
+    if ss.get(pay_url_key):
+        st.success('สร้างรายการชำระเงินเรียบร้อยแล้ว กดปุ่มด้านล่างเพื่อสแกน PromptPay หรือชำระด้วยบัตร')
+        st.link_button(
+            f'💳 ชำระเงิน {core.baht(o.price)} ผ่าน Stripe (PromptPay / บัตรเครดิต)',
+            ss[pay_url_key],
+            type='primary',
+            use_container_width=True,
+        )
+
         digits = ''.join(ch for ch in phone if ch.isdigit())
         if not agree:
             st.error('กรุณายอมรับนโยบายการนัดหมาย')
@@ -1245,10 +1302,78 @@ def render_today_kpis(core, scope) -> None:
     c[3].metric('ตรวจเสร็จ', sum(1 for r in rows if r['code'] == 'COMPLETED'))
     c[4].metric('ไม่มา', sum(1 for r in rows if r['code'] == 'NO_SHOW'))
 
+def handle_stripe_return(core) -> None:
+    """ตรวจรับผลเมื่อคนไข้จ่ายเงินผ่าน Stripe เสร็จแล้วเด้งกลับมาที่หน้า /appointments"""
+    pay_state = st.query_params.get('payment')
+    session_id = st.query_params.get('session_id')
+    if not pay_state:
+        return
+
+    if pay_state == 'cancel':
+        st.info('คุณได้ยกเลิกการชำระเงิน สามารถเลือกเวลาและทำรายการใหม่ได้ทุกเมื่อครับ')
+        st.query_params.clear()
+        return
+
+    if pay_state == 'success' and session_id:
+        ref_key = session_id[-60:]  # เก็บ 60 ตัวท้ายไว้เช็กกันบันทึกซ้ำใน ApptHistory
+        with core.db_session() as db:
+            already = db.execute(
+                select(ApptHistory.id).where(
+                    ApptHistory.action == 'STRIPE_PAID',
+                    ApptHistory.to_value == ref_key,
+                )
+            ).first()
+        if already:
+            st.success('ชำระเงินและยืนยันนัดหมายเรียบร้อยแล้วครับ')
+            st.query_params.clear()
+            return
+
+        try:
+            res = verify_checkout_session(session_id)
+        except Exception as exc:
+            st.error(f'ตรวจสอบยอดชำระจาก Stripe ไม่สำเร็จ: {exc}')
+            return
+
+        if not res['paid']:
+            st.warning('ระบบกำลังรอการยืนยันยอดชำระจาก Stripe กรุณารอสักครู่แล้วรีเฟรชหน้านี้ครับ')
+            return
+
+        m = res['metadata']
+        ok, msg = book(
+            core,
+            {'user_id': m.get('booked_by') or m['patient_user_id']},
+            m['patient_user_id'],
+            m['pt_id'],
+            date.fromisoformat(m['day']),
+            m['hhmm'],
+            m['mode'],
+            m['visit_type'],
+            m.get('symptoms', ''),
+            m.get('phone', ''),
+        )
+        if ok:
+            # บันทึกประวัติ Stripe Session ID กันการบันทึกซ้ำหากคนไข้รีเฟรช
+            with core.db_session() as db:
+                latest_id = db.execute(
+                    select(ApptHistory.appointment_id)
+                    .where(ApptHistory.action == 'BOOKED')
+                    .order_by(ApptHistory.created_at.desc())
+                    .limit(1)
+                ).scalar_one_or_none()
+                if latest_id:
+                    add_history(db, latest_id, 'STRIPE_PAID', f"{res['amount_thb']:.2f}", ref_key, m['patient_user_id'])
+            _reset_pick('bk')
+            st.session_state.pop('bk_stripe_url', None)
+            st.success(f'ชำระเงินสำเร็จ {core.baht(res["amount_thb"])} และยืนยันนัดหมายเรียบร้อยแล้ว! ({msg})')
+        else:
+            st.error(f'ชำระเงินสำเร็จแล้ว แต่บันทึกนัดไม่สำเร็จ ({msg}) กรุณาติดต่อคลินิกพร้อมรหัสอ้างอิง: {ref_key}')
+        st.query_params.clear()
+
 
 def render(core) -> None:
     st.markdown(CSS, unsafe_allow_html=True)
     ensure_tables(core)
+    handle_stripe_return(core)
     st.title('ตารางนัดหมายแพทย์')
     st.caption('จองนัด · ตารางรายวัน · ตารางรายสัปดาห์ · ติดตามสถานะ — '
                'เชื่อมกับการชำระเงิน ห้องตรวจ และเวชระเบียน OpenMRS ในระบบเดียว')

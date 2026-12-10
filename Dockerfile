@@ -18,7 +18,7 @@ RUN pip install --no-cache-dir --upgrade pip \
     && pip install --no-cache-dir -r requirements.txt
 
 # คัดลอกโค้ดแอปพลิเคชัน
-COPY app.py Doctor_appointment.py ./
+COPY app.py Doctor_appointment.py stripe_payment.py./
 
 # เปิดพอร์ต Streamlit
 EXPOSE 8501
