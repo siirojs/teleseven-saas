@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>หลังบ้าน Teleseven</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+<style>
+:root{--p:#5b3fd6;--ink:#1b1340;--muted:#6b6785;--line:#e6e3f2;--soft:#f6f5fb}
+*{box-sizing:border-box}
+body{margin:0;font-family:'IBM Plex Sans Thai',system-ui,sans-serif;color:var(--ink);background:var(--soft);font-size:14.5px;line-height:1.6}
+a{color:var(--p);text-decoration:none}
+button,input,select,textarea{font:inherit}
+.btn{display:inline-flex;align-items:center;gap:8px;border:1.5px solid var(--p);background:var(--p);color:#fff;border-radius:10px;padding:9px 18px;font-weight:600;cursor:pointer}
+.btn.ghost{background:#fff;color:var(--p)}
+.btn.sm{padding:5px 12px;font-size:13px}
+.btn.danger{background:#fff;color:#b42318;border-color:#f3c5c0}
+.link{background:none;border:0;color:var(--p);cursor:pointer;padding:0}
+.link.danger{color:#b42318}
+.layout{display:grid;grid-template-columns:260px 1fr;min-height:100vh}
+.side{background:var(--ink);color:#d9d6ee;padding:20px 14px;position:sticky;top:0;height:100vh;overflow:auto}
+.side .logo{color:#fff;font-weight:700;font-size:18px;padding:0 10px 16px}
+.side .logo small{display:block;color:#a7a3c4;font-weight:400;font-size:12px}
+.side h5{margin:18px 10px 6px;font-size:11px;letter-spacing:.12em;color:#8c87ad;font-weight:600}
+.side a{display:flex;align-items:center;gap:10px;color:#d9d6ee;padding:8px 10px;border-radius:9px;font-size:14px}
+.side a i{width:18px;text-align:center;opacity:.8}
+.side a:hover{background:rgba(255,255,255,.07)}
+.side a.active{background:var(--p);color:#fff}
+.side .count{margin-left:auto;background:#f04438;color:#fff;border-radius:999px;padding:0 8px;font-size:12px}
+.side form{margin:18px 10px 0}
+.side form button{background:none;border:1px solid rgba(255,255,255,.2);color:#d9d6ee;border-radius:9px;padding:7px 12px;width:100%;cursor:pointer}
+.main{padding:28px 34px 80px;max-width:1080px}
+.topbar{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:18px}
+.topbar h1{margin:0;font-size:24px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:14px;padding:22px 24px;margin-bottom:18px}
+.panel h2{margin:0 0 12px;font-size:17px}
+.flash{padding:10px 14px;border-radius:10px;margin-bottom:10px}
+.flash.ok{background:#ecfdf3;color:#067647}.flash.error{background:#fdecec;color:#b42318}
+.fld{display:block;margin:0 0 16px}
+.fld>span{display:block;font-weight:600;margin-bottom:6px}
+.fld input[type=text],.fld textarea,.fld select,.inp{width:100%;padding:9px 12px;border:1.5px solid var(--line);border-radius:9px;background:#fff}
+.fld textarea{resize:vertical}
+.fld input:focus,.fld textarea:focus,.fld select:focus{outline:none;border-color:var(--p)}
+.fld small{display:block;color:var(--muted);font-size:12.5px;margin-top:4px}
+.fld.check{display:flex;gap:10px;align-items:center}
+.fld.check>span{margin:0;order:2}
+.media-field{display:grid;grid-template-columns:110px 1fr;gap:12px;align-items:center}
+.media-field .thumb{width:110px;height:72px;border-radius:9px;border:1px solid var(--line);background:var(--soft) center/cover no-repeat;display:grid;place-items:center;color:var(--muted)}
+.media-field .ctrl{display:grid;gap:6px}
+.item{border:1px solid var(--line);border-radius:12px;padding:16px 18px 4px;margin:0 0 16px;background:#fcfbff}
+.item legend{font-weight:700;padding:0 6px}
+.item-tools{display:flex;gap:18px;align-items:center;margin-bottom:12px;font-size:13px;color:var(--muted)}
+.item-tools input[type=number]{width:70px;padding:4px 8px;border:1px solid var(--line);border-radius:7px}
+.actions{position:sticky;bottom:0;background:linear-gradient(transparent,var(--soft) 35%);padding:16px 0 4px;display:flex;gap:10px}
+.media-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}
+.mcard{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+.mprev{height:130px;background:var(--soft);display:grid;place-items:center;font-size:30px;color:var(--muted)}
+.mprev img{width:100%;height:100%;object-fit:cover}
+.mmeta{padding:10px 12px;display:grid;gap:6px}
+.mmeta b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mmeta small{color:var(--muted)}
+.mmeta input{font-size:12px;padding:5px 8px;border:1px solid var(--line);border-radius:7px;width:100%}
+.mcard form{padding:0 12px 10px}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.filters a{padding:5px 12px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--ink);font-size:13px}
+.filters a.on{background:var(--p);color:#fff;border-color:var(--p)}
+details.app{background:#fff;border:1px solid var(--line);border-radius:12px;margin-bottom:10px}
+details.app summary{display:flex;gap:14px;align-items:center;padding:12px 16px;cursor:pointer;flex-wrap:wrap}
+details.app .body{padding:0 16px 16px;border-top:1px solid var(--line)}
+dl{display:grid;grid-template-columns:170px 1fr;gap:6px 14px;margin:14px 0}
+dt{color:var(--muted)}dd{margin:0}
+.st{padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600}
+.st-NEW{background:#fef3c7;color:#92400e}.st-CONTACTED{background:#dbeafe;color:#1e40af}
+.st-APPROVED{background:#dcfce7;color:#166534}.st-REJECTED{background:#f3f4f6;color:#6b7280}
+.muted{color:var(--muted)}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);font-size:14px}
+.kv{display:grid;grid-template-columns:200px 1fr;gap:8px 14px}
+.ok-dot{color:#067647}.bad-dot{color:#b42318}
+.login-wrap{min-height:100vh;display:grid;place-items:center;background:linear-gradient(135deg,#7a64dc,#3f2b97 55%,#4d66c9);padding:20px}
+.login-card{background:#fff;border-radius:18px;padding:34px;width:100%;max-width:400px;box-shadow:0 30px 80px rgba(0,0,0,.3)}
+.login-card h1{margin:0 0 4px;font-size:22px}
+.login-card .fld{margin-top:14px}
+.login-card .btn{width:100%;justify-content:center;margin-top:8px}
+.warn{background:#fff7e6;color:#92400e;padding:10px 12px;border-radius:10px;font-size:13.5px}
+@media(max-width:860px){.layout{grid-template-columns:1fr}.side{position:static;height:auto}.main{padding:20px}.media-field{grid-template-columns:1fr}dl,.kv{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+{% macro flashes() %}
+  {% with msgs = get_flashed_messages(with_categories=true) %}
+    {% for cat, m in msgs %}<div class="flash {{ cat }}">{{ m }}</div>{% endfor %}
+  {% endwith %}
+{% endmacro %}
+
+{% macro field(f, value, name, media) %}
+  {% if f.type == 'checkbox' %}
+    <label class="fld check"><input type="checkbox" name="{{ name }}" value="1" {{ 'checked' if value }}><span>{{ f.label }}</span></label>
+  {% else %}
+  <label class="fld"><span>{{ f.label }}</span>
+    {% if f.type == 'textarea' %}
+      <textarea name="{{ name }}" rows="{{ f.rows or 3 }}">{{ value or '' }}</textarea>
+    {% elif f.type == 'select' %}
+      <select name="{{ name }}">{% for v, l in f.options %}<option value="{{ v }}" {{ 'selected' if v == value }}>{{ l }}</option>{% endfor %}</select>
+    {% elif f.type in ('image', 'video', 'file') %}
+      {% set kind = {'image': 'image', 'video': 'video', 'file': 'doc'}[f.type] %}
+      <div class="media-field">
+        <div class="thumb" {% if value and kind == 'image' %}style="background-image:url('/media/{{ value }}')"{% endif %}>
+          {% if not value %}<i class="fa-regular fa-image"></i>{% elif kind != 'image' %}<a href="/media/{{ value }}" target="_blank"><i class="fa-solid {{ 'fa-film' if kind == 'video' else 'fa-file-lines' }}"></i></a>{% endif %}
+        </div>
+        <div class="ctrl">
+          <select name="{{ name }}">
+            <option value="">— ไม่มี —</option>
+            {% for m in media if m.kind == kind %}<option value="{{ m.id }}" {{ 'selected' if m.id == value }}>{{ m.title or m.filename }}</option>{% endfor %}
+          </select>
+          <input type="file" name="upload__{{ name }}" accept="{{ 'image/png,image/jpeg,image/gif,image/webp' if kind == 'image' else ('video/mp4,video/webm' if kind == 'video' else '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx') }}">
+        </div>
+      </div>
+    {% else %}
+      <input type="text" name="{{ name }}" value="{{ value or '' }}">
+    {% endif %}
+    {% if f.help %}<small>{{ f.help }}</small>{% endif %}
+  </label>
+  {% endif %}
+{% endmacro %}
+
+{% if mode == 'login' %}
+<div class="login-wrap">
+  <form class="login-card" method="post" action="/admin/login">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <h1>หลังบ้าน Teleseven</h1>
+    <p class="muted" style="margin:0 0 10px">สำหรับผู้ดูแลเว็บไซต์เท่านั้น</p>
+    {{ flashes() }}
+    {% if not has_admin %}<p class="warn">ยังไม่มีบัญชีผู้ดูแล กรุณาตั้ง ADMIN_USERNAME และ ADMIN_PASSWORD ใน Environment ของ Render แล้ว deploy ใหม่</p>{% endif %}
+    <label class="fld"><span>ชื่อผู้ใช้</span><input class="inp" name="username" autocomplete="username" required></label>
+    <label class="fld"><span>รหัสผ่าน</span><input class="inp" type="password" name="password" autocomplete="current-password" required></label>
+    <button class="btn" type="submit">เข้าสู่ระบบ</button>
+    <p style="margin:16px 0 0;text-align:center"><a href="/">← กลับหน้าเว็บไซต์</a></p>
+  </form>
+</div>
+{% else %}
+<div class="layout">
+  <aside class="side">
+    <div class="logo">Teleseven<small>หลังบ้านเว็บไซต์ · {{ me }}</small></div>
+    <h5>เนื้อหาหน้าเว็บ</h5>
+    {% for s in schema %}<a href="/admin?tab={{ s.key }}" class="{{ 'active' if tab == s.key }}"><i class="fa-solid {{ s.icon }}"></i>{{ s.title }}</a>{% endfor %}
+    <h5>จัดการ</h5>
+    {% for key, item in EXTRA_TABS.items() %}
+      <a href="/admin?tab={{ key }}" class="{{ 'active' if tab == key }}"><i class="fa-solid {{ item[1] }}"></i>{{ item[0] }}{% if key == 'applications' and new_count %}<span class="count">{{ new_count }}</span>{% endif %}</a>
+    {% endfor %}
+    <form method="post" action="/admin/logout"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><button type="submit"><i class="fa-solid fa-right-from-bracket"></i> ออกจากระบบ</button></form>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <h1>{{ title }}</h1>
+      <a class="btn ghost" href="/" target="_blank"><i class="fa-solid fa-arrow-up-right-from-square"></i> ดูหน้าเว็บ</a>
+    </div>
+    {{ flashes() }}
+
+    {% if sec %}
+      <form method="post" action="/admin/save/{{ sec.key }}" enctype="multipart/form-data">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        {% if sec.kind == 'object' %}
+          <div class="panel">{% for f in sec.fields %}{{ field(f, data.get(f.key), f.key, media) }}{% endfor %}</div>
+        {% else %}
+          <input type="hidden" name="_count" value="{{ data|length }}">
+          {% if not data %}<div class="panel muted">ยังไม่มีรายการ กดปุ่ม "+ เพิ่มรายการ" ด้านล่าง</div>{% endif %}
+          {% for item in data %}
+            {% set i = loop.index0 %}
+            <fieldset class="item">
+              <legend>รายการที่ {{ loop.index }}{% if item.title or item.label or item.tab %} · {{ item.title or item.label or item.tab }}{% endif %}</legend>
+              <div class="item-tools">
+                <label>ลำดับ <input type="number" step="1" name="_order__{{ i }}" value="{{ loop.index }}"></label>
+                <label><input type="checkbox" name="_delete__{{ i }}" value="1"> ลบรายการนี้เมื่อบันทึก</label>
+              </div>
+              {% for f in sec.fields %}{{ field(f, item.get(f.key), f.key ~ '__' ~ i, media) }}{% endfor %}
+            </fieldset>
+          {% endfor %}
+        {% endif %}
+        <div class="actions">
+          <button class="btn" type="submit"><i class="fa-solid fa-floppy-disk"></i> บันทึก</button>
+          {% if sec.kind == 'list' %}<button class="btn ghost" type="submit" name="_add" value="1"><i class="fa-solid fa-plus"></i> เพิ่มรายการ</button>{% endif %}
+        </div>
+      </form>
+
+    {% elif tab == 'media' %}
+      <div class="panel">
+        <h2>อัปโหลดไฟล์</h2>
+        <form method="post" action="/admin/media/upload" enctype="multipart/form-data">
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+          <input type="file" name="files" multiple accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx">
+          <button class="btn sm" type="submit">อัปโหลด</button>
+        </form>
+        <p class="muted" style="margin:10px 0 0">รูปภาพ PNG/JPG/GIF/WebP ไม่เกิน 5 MB · วิดีโอ MP4/WebM ไม่เกิน 30 MB (แนะนำให้ใช้ลิงก์ YouTube จะโหลดเร็วกว่า) · เอกสาร PDF/Word/Excel/PowerPoint ไม่เกิน 15 MB<br>
+        หลังอัปโหลดแล้ว ไปเลือกไฟล์ในส่วนที่ต้องการ หรืออัปโหลดตรงจากช่องในแต่ละส่วนก็ได้</p>
+      </div>
+      <div class="media-grid">
+        {% for m in media %}
+        <div class="mcard">
+          <div class="mprev">{% if m.kind == 'image' %}<img src="/media/{{ m.id }}" alt="" loading="lazy">{% elif m.kind == 'video' %}<i class="fa-solid fa-film"></i>{% else %}<i class="fa-solid fa-file-lines"></i>{% endif %}</div>
+          <div class="mmeta">
+            <b title="{{ m.filename }}">{{ m.title or m.filename }}</b>
+            <small>{{ KIND_LABEL[m.kind] }} · {{ '%.2f'|format((m.size or 0) / 1048576) }} MB · {{ m.created_at|th_time }}</small>
+            <input readonly value="{{ request.url_root.rstrip('/') }}/media/{{ m.id }}" onclick="this.select()" title="คลิกเพื่อเลือกลิงก์แล้วคัดลอก">
+          </div>
+          <form method="post" action="/admin/media/{{ m.id }}/delete" onsubmit="return confirm('ลบไฟล์นี้ถาวร?')">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><button class="link danger" type="submit">ลบไฟล์</button>
+          </form>
+        </div>
+        {% else %}<p class="muted">ยังไม่มีไฟล์ในคลังสื่อ</p>{% endfor %}
+      </div>
+
+    {% elif tab == 'applications' %}
+      <div class="filters">
+        <a href="/admin?tab=applications" class="{{ 'on' if not status_filter }}">ทั้งหมด</a>
+        {% for k, v in APP_STATUS.items() %}<a href="/admin?tab=applications&status={{ k }}" class="{{ 'on' if status_filter == k }}">{{ v }}</a>{% endfor %}
+      </div>
+      {% for a in apps %}
+      <details class="app" {{ 'open' if a.status == 'NEW' and loop.index <= 3 }}>
+        <summary>
+          <span class="st st-{{ a.status }}">{{ APP_STATUS.get(a.status, a.status) }}</span>
+          <b>{{ a.org_name }}</b>
+          <span>{{ reg_labels.get(a.reg_type, a.reg_type) }}</span>
+          <span class="muted" style="margin-left:auto">{{ a.created_at|th_time }}</span>
+        </summary>
+        <div class="body">
+          <dl>
+            <dt>ผู้ติดต่อ</dt><dd>{{ a.contact_name }}</dd>
+            <dt>เบอร์โทร</dt><dd><a href="tel:{{ a.phone }}">{{ a.phone }}</a></dd>
+            <dt>อีเมล</dt><dd><a href="mailto:{{ a.email }}">{{ a.email }}</a></dd>
+            <dt>เลขใบอนุญาต / ทะเบียน</dt><dd>{{ a.license_no or '-' }}</dd>
+            <dt>จังหวัด</dt><dd>{{ a.province or '-' }}</dd>
+            <dt>รายละเอียด</dt><dd>{{ (a.message or '-')|nl2br }}</dd>
+            <dt>เอกสารแนบ</dt><dd>{% if a.document_id %}<a href="/media/{{ a.document_id }}" target="_blank"><i class="fa-solid fa-paperclip"></i> ดาวน์โหลด</a>{% else %}-{% endif %}</dd>
+            {% if a.updated_by %}<dt>อัปเดตล่าสุด</dt><dd>{{ a.updated_by }} · {{ a.updated_at|th_time }}</dd>{% endif %}
+          </dl>
+          <form method="post" action="/admin/applications/{{ a.id }}">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <label class="fld"><span>สถานะ</span><select name="status">{% for k, v in APP_STATUS.items() %}<option value="{{ k }}" {{ 'selected' if a.status == k }}>{{ v }}</option>{% endfor %}</select></label>
+            <label class="fld"><span>บันทึกของทีมงาน</span><textarea name="admin_note" rows="2">{{ a.admin_note or '' }}</textarea></label>
+            <button class="btn sm" type="submit">บันทึก</button>
+          </form>
+        </div>
+      </details>
+      {% else %}<div class="panel muted">ยังไม่มีใบสมัคร</div>{% endfor %}
+
+    {% elif tab == 'account' %}
+      <div class="panel">
+        <h2>สถานะระบบ</h2>
+        <div class="kv">
+          <span class="muted">ฐานข้อมูล</span><span class="{{ 'bad-dot' if 'SQLite' in db_kind else 'ok-dot' }}">{{ db_kind }}</span>
+          <span class="muted">เชื่อมเข้าสู่ระบบอัตโนมัติ (SSO)</span><span class="{{ 'ok-dot' if sso_ready else 'bad-dot' }}">{{ 'พร้อมใช้งาน' if sso_ready else 'ยังไม่ได้ตั้ง SSO_SECRET' }}</span>
+          <span class="muted">ที่อยู่ระบบ Telemed (APP_URL)</span><span><a href="{{ app_url }}" target="_blank">{{ app_url }}</a></span>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>เปลี่ยนรหัสผ่านของฉัน</h2>
+        <form method="post" action="/admin/account/password">
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+          <label class="fld"><span>รหัสผ่านปัจจุบัน</span><input class="inp" type="password" name="current" required></label>
+          <label class="fld"><span>รหัสผ่านใหม่ (อย่างน้อย 10 ตัวอักษร)</span><input class="inp" type="password" name="new" minlength="10" required></label>
+          <label class="fld"><span>ยืนยันรหัสผ่านใหม่</span><input class="inp" type="password" name="confirm" minlength="10" required></label>
+          <button class="btn sm" type="submit">เปลี่ยนรหัสผ่าน</button>
+        </form>
+      </div>
+      <div class="panel">
+        <h2>ผู้ดูแลเว็บไซต์</h2>
+        <table>
+          <tr><th>ชื่อผู้ใช้</th><th>สร้างเมื่อ</th><th>เข้าระบบล่าสุด</th><th></th></tr>
+          {% for u in admins %}
+          <tr><td>{{ u.username }}</td><td>{{ u.created_at|th_time }}</td><td>{{ u.last_login_at|th_time }}</td>
+            <td>{% if u.username != me %}<form method="post" action="/admin/account/{{ u.id }}/delete" onsubmit="return confirm('ลบผู้ดูแล {{ u.username }}?')"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><button class="link danger" type="submit">ลบ</button></form>{% else %}<span class="muted">(คุณ)</span>{% endif %}</td></tr>
+          {% endfor %}
+        </table>
+        <form method="post" action="/admin/account/add" style="margin-top:16px;display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end">
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+          <label class="fld" style="margin:0"><span>ชื่อผู้ใช้ใหม่</span><input class="inp" name="username" required></label>
+          <label class="fld" style="margin:0"><span>รหัสผ่าน (อย่างน้อย 10 ตัว)</span><input class="inp" type="password" name="password" minlength="10" required></label>
+          <button class="btn sm" type="submit">เพิ่มผู้ดูแล</button>
+        </form>
+      </div>
+      <div class="panel">
+        <h2>สำรองและกู้คืนเนื้อหา</h2>
+        <p class="muted" style="margin-top:0">ไฟล์สำรองเก็บเฉพาะข้อความและการตั้งค่า ไม่รวมไฟล์รูปหรือวิดีโอ</p>
+        <a class="btn ghost sm" href="/admin/export"><i class="fa-solid fa-download"></i> ดาวน์โหลดไฟล์สำรอง</a>
+        <form method="post" action="/admin/import" enctype="multipart/form-data" style="margin-top:12px" onsubmit="return confirm('แทนที่เนื้อหาปัจจุบันด้วยไฟล์สำรอง?')">
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+          <input type="file" name="file" accept=".json" required> <button class="btn sm" type="submit">กู้คืนจากไฟล์</button>
+        </form>
+      </div>
+    {% endif %}
+  </main>
+</div>
+{% endif %}
+</body>
+</html>
