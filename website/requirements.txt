@@ -2,3 +2,4 @@ Flask>=3.0,<4
 gunicorn>=22
 SQLAlchemy>=2.0,<3
 psycopg2-binary>=2.9
+psycopg[binary]>=3.1
