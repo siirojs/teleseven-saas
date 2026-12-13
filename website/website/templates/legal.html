@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }} — {{ c.general.site_name }}</title>
+<meta name="description" content="{{ title }} ของ {{ c.general.site_name }}">
+<meta name="theme-color" content="#4B2FD6">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Noto+Serif+Thai:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#1C1645;--brand:#4B2FD6;--soft:#F3F2F8;--line:#E4E2EE;--muted:#5D5A72}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'IBM Plex Sans Thai',system-ui,sans-serif;color:var(--ink);background:var(--soft);line-height:1.8}
+a{color:var(--brand);text-decoration:none}
+.top{background:#fff;border-bottom:1px solid var(--line)}
+.top .in{width:min(860px,92%);margin:0 auto;display:flex;justify-content:space-between;align-items:center;padding:14px 0}
+.logo{color:var(--ink);font-family:'Noto Serif Thai',serif;font-weight:700;font-size:1.3rem}
+.logo span{color:var(--brand)}
+.doc{width:min(860px,92%);margin:36px auto;background:#fff;border:1px solid var(--line);border-radius:16px;padding:40px clamp(20px,5vw,48px)}
+h1{font-family:'Noto Serif Thai',serif;font-size:clamp(1.5rem,3vw,2rem);margin-bottom:6px}
+.upd{color:var(--muted);font-size:.88rem;margin-bottom:24px}
+.body{font-size:.98rem}
+.foot{text-align:center;color:var(--muted);font-size:.82rem;padding:0 0 36px}
+</style>
+</head>
+<body>
+<div class="top"><div class="in">
+  <a class="logo" href="/">{{ c.general.logo_part1 }}<span>{{ c.general.logo_part2 }}</span></a>
+  <a href="/">← กลับหน้าแรก</a>
+</div></div>
+<article class="doc">
+  <h1>{{ title }}</h1>
+  {% if updated %}<p class="upd">ปรับปรุงล่าสุด: {{ updated }}</p>{% endif %}
+  <div class="body">{{ body|nl2br }}</div>
+</article>
+<p class="foot">{{ (c.footer.copyright or '')|replace('{year}', year|string) }} · {{ c.footer.emergency_note }}</p>
+</body>
+</html>

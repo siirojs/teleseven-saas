@@ -1,32 +1,48 @@
 services:
-  # 1. หน้าเว็บไซต์หลัก (Static Website สำหรับ www.teleseven.org)
-  - type: web
-    name: teleseven-website
-    runtime: static
-    buildCommand: echo "Static site ready"
-    staticPublishPath: ./website
-    headers:
-      - path: /*
-        name: X-Frame-Options
-        value: DENY
-
-  # 2. ระบบแอปพลิเคชัน Streamlit (สำหรับ app.teleseven.org)
+  # ระบบ Telemed (Streamlit)
   - type: web
     name: teleseven-app
     runtime: python
     plan: free
     region: singapore
-    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    buildCommand: pip install -r requirements.txt
     startCommand: streamlit run app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true
-    healthCheckPath: /_stcore/health
     envVars:
       - key: PYTHON_VERSION
-        value: 3.12.11
-      - key: APP_ENV
-        value: production
-      - key: DEFAULT_TIMEZONE
-        value: Asia/Bangkok
-      - key: DEFAULT_CURRENCY
-        value: THB
+        value: 3.11.9
+      - key: WEBSITE_URL
+        value: https://www.teleseven.org
+      - key: DEMO_MODE
+        value: "1"
+      - key: OPENMRS_ENABLED
+        value: "0"
+      - key: DATABASE_URL
+        sync: false
+      - key: SSO_SECRET
+        sync: false
+
+  # เว็บไซต์ + หลังบ้าน (Flask)
+  - type: web
+    name: teleseven-web
+    runtime: python
+    plan: free
+    region: singapore
+    rootDir: website
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn server:app --bind 0.0.0.0:$PORT --workers 2 --timeout 120
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: APP_URL
+        value: https://teleseven-app.onrender.com
       - key: SESSION_SECRET
         generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: SSO_SECRET
+        sync: false
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false

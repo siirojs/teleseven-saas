@@ -2351,6 +2351,62 @@ def page_appointments() -> None:
 # =============================================================================
 # 14. Entry point
 # =============================================================================
+# ---------- เข้าสู่ระบบอัตโนมัติจากหน้าเว็บ www.teleseven.org (SSO) ----------
+SSO_SECRET = os.getenv('SSO_SECRET', '')
+
+
+@st.cache_resource
+def _sso_used_nonces() -> dict:
+    return {}
+
+
+def verify_sso_token(token: str) -> str | None:
+    if not SSO_SECRET or not token or '.' not in token:
+        return None
+    body, sig = token.rsplit('.', 1)
+    expect = base64.urlsafe_b64encode(
+        hmac.new(SSO_SECRET.encode(), body.encode(), hashlib.sha256).digest()).decode().rstrip('=')
+    if not hmac.compare_digest(sig, expect):
+        return None
+    try:
+        data = json.loads(base64.urlsafe_b64decode(body + '=' * (-len(body) % 4)))
+        uid, exp, nonce = str(data['uid']), int(data['exp']), str(data['n'])
+    except (ValueError, KeyError, TypeError):
+        return None
+    now = int(datetime.now(timezone.utc).timestamp())
+    if exp < now:
+        return None
+    used = _sso_used_nonces()
+    for k in [k for k, v in used.items() if v < now]:
+        used.pop(k, None)
+    if nonce in used:
+        return None
+    used[nonce] = exp
+    return uid
+
+
+def handle_sso_login() -> None:
+    token = st.query_params.get('sso')
+    if not token:
+        return
+    try:
+        del st.query_params['sso']
+    except KeyError:
+        pass
+    uid = verify_sso_token(token)
+    ctx = None
+    if uid:
+        with db_session() as db:
+            user = db.get(User, uid)
+            if user is not None and user.status == 'ACTIVE':
+                ctx = build_ctx(db, uid)
+                if ctx:
+                    audit(db, uid, ctx['tenant_id'], 'LOGIN_SSO', 'user', uid)
+    if ctx:
+        st.session_state.pop('tenant_switcher', None)
+        st.session_state['ctx'] = ctx
+    else:
+        st.session_state['_flash'] = (False, 'ลิงก์เข้าสู่ระบบหมดอายุหรือไม่ถูกต้อง กรุณาเข้าสู่ระบบอีกครั้ง')
 def _on_switch() -> None:
     key = st.session_state['tenant_switcher']
     with db_session() as db:
@@ -2407,6 +2463,7 @@ def render_sidebar(ctx: dict | None) -> None:
 
 def main() -> None:
     get_db()
+    handle_sso_login()
     PAGES.clear()
     PAGES.update({
         'home': st.Page(page_home, title='หน้าแรก', icon='🏠', default=True),
