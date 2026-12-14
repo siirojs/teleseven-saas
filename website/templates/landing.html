@@ -555,7 +555,7 @@ footer a:hover{color:#fff}
 <div class="modal" id="m-patient" aria-hidden="true">
   <div class="modal-card sm" role="dialog" aria-modal="true">
     <button class="x" type="button" data-close aria-label="ปิด">&times;</button>
-    <h3>สมัครสมาชิกผู้ป่วย</h3>
+    <h3>ลงทะเบียนผู้ป่วย</h3>
     <p class="muted">ลงทะเบียนครั้งเดียว ใช้ได้กับทุกแพทย์และคลินิกในเครือข่าย</p>
     <form class="form" id="f-patient" novalidate>
       <label>ชื่อ-นามสกุล<input name="full_name" maxlength="200" autocomplete="name"></label>
@@ -564,9 +564,9 @@ footer a:hover{color:#fff}
         <label>รหัสผ่าน<input name="password" type="password" minlength="8" autocomplete="new-password" placeholder="อย่างน้อย 8 ตัว"></label>
         <label>ยืนยันรหัสผ่าน<input name="password2" type="password" minlength="8" autocomplete="new-password"></label>
       </div>
-      <label class="check"><input type="checkbox" name="consent"> <span>ข้าพเจ้ายอมรับ<a href="/terms" target="_blank">ข้อกำหนดการใช้บริการ</a> และยินยอมให้เก็บและใช้ข้อมูลสุขภาพเพื่อการรักษาพยาบาลตาม<a href="/privacy" target="_blank">นโยบายความเป็นส่วนตัว</a> (PDPA)</span></label>
+      <label class="check"><input type="checkbox" name="consent"> <span>ข้าพเจ้ายอมรับ<a href="/terms" target="_blank">ข้อกำหนดการใช้บริการ</a> และยินยอมให้เก็บรวบรวม ใช้ และเปิดเผยข้อมูลสุขภาพเพื่อการให้บริการทางการแพทย์ทางไกลและการรักษาพยาบาลตาม<a href="/privacy" target="_blank">นโยบายความเป็นส่วนตัว</a> (PDPA)</span></label>
       <div class="form-msg" hidden></div>
-      <button class="btn btn-primary btn-block" type="submit">สมัครสมาชิก</button>
+      <button class="btn btn-primary btn-block" type="submit">ลงทะเบียนผู้ป่วย</button>
     </form>
     <div class="divider">มีบัญชีแล้ว?</div>
     <button type="button" class="btn btn-outline btn-block" data-open="m-login">เข้าสู่ระบบ</button>
@@ -752,7 +752,7 @@ footer a:hover{color:#fff}
     e.preventDefault();
     var f = e.target, b = f.querySelector('button[type=submit]');
     if (f.password.value !== f.password2.value) { msg(f, 'รหัสผ่านทั้งสองช่องไม่ตรงกัน'); return; }
-    b.disabled = true; msg(f, 'กำลังสมัครสมาชิก...', true);
+    b.disabled = true; msg(f, 'กำลังลงทะเบียนผู้ป่วย...', true);
     var r = await send('/api/register/patient', {
       full_name: f.full_name.value,
       email: f.email.value,
@@ -760,12 +760,12 @@ footer a:hover{color:#fff}
       consent: f.consent.checked
     });
     if (r.ok) {
-      if (r.redirect) { msg(f, r.message || 'สมัครสมาชิกสำเร็จ', true); location.href = r.redirect; return; }
+      if (r.redirect) { msg(f, r.message || 'ลงทะเบียนผู้ป่วยสำเร็จ', true); location.href = r.redirect; return; }
       b.disabled = false;
       f.reset();
       msg(f, '');
       closeModals();
-      alertBox('สมัครสมาชิกสำเร็จ', r.message, false, true);
+      alertBox('ลงทะเบียนผู้ป่วยสำเร็จ', r.message, false, true);
       return;
     }
     b.disabled = false;
