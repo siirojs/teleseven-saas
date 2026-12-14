@@ -1,21 +1,14 @@
+
 # =============================================================================
-# website/server.py — เว็บไซต์ www.teleseven.org
-#   1) Landing page (เนื้อหาทั้งหมดแก้ไขได้จากหลังบ้าน)
-#   2) หลังบ้าน /admin : แก้ข้อความ อัปโหลดรูป วิดีโอ เอกสาร โซเชียลมีเดีย ประเภทการลงทะเบียน
-#                       และตรวจใบสมัครพาร์ทเนอร์
-#   3) ประตูเข้าสู่ระบบ: ตรวจรหัสผ่านกับฐานข้อมูลเดียวกับระบบ Telemed แล้วพาเข้าแอปอัตโนมัติ (SSO)
+# website/server.py — เว็บไซต์ www.teleseven.org + หลังบ้าน /admin
 #
-# รันบนเครื่อง:  cd website && pip install -r requirements.txt && python server.py
-# รันบน Render: gunicorn server:app --bind 0.0.0.0:$PORT --workers 2 --timeout 120
+#   /            หน้าเว็บ (เนื้อหาทั้งหมดแก้ไขได้จากหลังบ้าน)
+#   /privacy     นโยบายความเป็นส่วนตัว   /terms  ข้อกำหนดการใช้บริการ
+#   /admin       หลังบ้าน: แก้ข้อความ อัปโหลดรูป วิดีโอ เอกสาร โซเชียลมีเดีย ประเภทการลงทะเบียน
+#   /api/login   ตรวจรหัสผ่านกับฐานข้อมูลเดียวกับระบบ Telemed แล้วพาเข้าแอปอัตโนมัติ (SSO)
 #
-# Environment variables
-#   DATABASE_URL     PostgreSQL ตัวเดียวกับ teleseven-app (จำเป็นสำหรับเข้าสู่ระบบ/ลงทะเบียน)
-#   SESSION_SECRET   ข้อความสุ่มยาว ๆ สำหรับ session ของเว็บนี้
-#   SSO_SECRET       ข้อความสุ่มยาว ๆ ต้องตรงกับค่าใน teleseven-app
-#   APP_URL          ที่อยู่ระบบ Telemed เช่น https://teleseven-app.onrender.com
-#   ADMIN_USERNAME   ชื่อผู้ดูแลคนแรก (ค่าเริ่มต้น admin)
-#   ADMIN_PASSWORD   รหัสผ่านผู้ดูแลคนแรก (ใช้ตอนสร้างครั้งแรกเท่านั้น)
-#   ADMIN_RESET      1 = รีเซ็ตรหัสผ่านของ ADMIN_USERNAME เป็น ADMIN_PASSWORD (ใช้เมื่อลืมรหัส)
+# รันบนเครื่อง:  cd website && python server.py
+# รันบน Render: ใช้ Start Command ที่ตั้งไว้ใน Render (gunicorn server:app ...)
 # =============================================================================
 from __future__ import annotations
 
@@ -58,7 +51,7 @@ APP_URL = (os.getenv('APP_URL')
            or ('https://teleseven-app.onrender.com' if ON_RENDER else 'http://localhost:8501')).rstrip('/')
 SECRET_KEY = os.getenv('SESSION_SECRET') or os.getenv('SECRET_KEY') or ''
 SSO_SECRET = os.getenv('SSO_SECRET', '')
-SSO_TTL = 300   # วินาที (เผื่อเวลาที่แอปบน Render กำลังตื่นจากโหมดพัก)
+SSO_TTL = 300
 ADMIN_USERNAME = (os.getenv('ADMIN_USERNAME') or 'admin').strip()
 ADMIN_PASSWORD = os.getenv('ADMIN_PASSWORD') or ('' if ON_RENDER else 'ChangeMe@123')
 ADMIN_RESET = os.getenv('ADMIN_RESET', '0').strip() == '1'
@@ -98,7 +91,43 @@ if ON_RENDER and not SECRET_KEY:
     print('WARNING: ยังไม่ได้ตั้ง SESSION_SECRET — ผู้ดูแลจะถูกออกจากระบบบ่อย')
 
 # =============================================================================
-# 2. ฐานข้อมูล (ตารางของเว็บไซต์ ไม่ชนกับตารางของแอป)
+# 2. ไอคอนแบบเส้น
+# =============================================================================
+ICONS = {
+    'stethoscope': '<path d="M6 3v6a4 4 0 0 0 8 0V3"/><path d="M10 13v3a5 5 0 0 0 10 0v-2"/><circle cx="20" cy="12" r="2"/>',
+    'doctor': '<circle cx="9" cy="7" r="4"/><path d="M2 21v-1a6 6 0 0 1 12 0v1"/><path d="M16 11l2 2 4-4"/>',
+    'heart': '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/>',
+    'pulse': '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+    'pharmacy': '<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M12 11v6M9 14h6"/>',
+    'record': '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M9 13h6M9 17h6"/>',
+    'video': '<rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-4v12l-6-4z"/>',
+    'calendar': '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+    'user': '<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a8 8 0 0 1 16 0v1"/>',
+    'hospital': '<path d="M3 21h18M5 21V7l7-4 7 4v14"/><path d="M12 9v6M9 12h6"/>',
+    'home': '<path d="M3 11l9-8 9 8"/><path d="M5 10v11h14V10"/><path d="M10 21v-6h4v6"/>',
+    'shield': '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>',
+    'building': '<path d="M3 21h18M4 21V10l8-6 8 6v11"/><path d="M9 21v-6h6v6"/>',
+    'landmark': '<path d="M3 21h18M5 21V11M9 21V11M15 21V11M19 21V11"/><path d="M2 11l10-7 10 7z"/>',
+    'truck': '<path d="M1 6h13v11H1zM14 10h4l3 3v4h-7z"/><circle cx="5.5" cy="18.5" r="2"/><circle cx="17.5" cy="18.5" r="2"/>',
+    'package': '<path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
+}
+ICON_ALIAS = {'user-doctor': 'doctor', 'heart-pulse': 'pulse', 'prescription-bottle-medical': 'pharmacy',
+              'file-medical': 'record', 'hand-holding-heart': 'heart', 'shield-heart': 'shield',
+              'building-columns': 'landmark', 'truck-medical': 'truck', 'truck-fast': 'package'}
+ICON_OPTIONS = [('stethoscope', 'หูฟังแพทย์'), ('doctor', 'แพทย์'), ('heart', 'หัวใจ / สุขภาพใจ / ดูแลผู้ป่วย'),
+                ('pulse', 'ชีพจร / โรคเรื้อรัง'), ('pharmacy', 'ร้านยา / ยา'), ('record', 'เวชระเบียน / เอกสาร'),
+                ('video', 'วิดีโอคอล'), ('calendar', 'ปฏิทิน / นัดหมาย'), ('user', 'ผู้ใช้ / ผู้ป่วย'),
+                ('hospital', 'คลินิก / โรงพยาบาล'), ('home', 'บ้าน'), ('shield', 'โล่ / ประกัน / ความปลอดภัย'),
+                ('building', 'อาคาร / สำนักงาน'), ('landmark', 'หน่วยงานรัฐ'), ('truck', 'รถ / รถพยาบาล'),
+                ('package', 'พัสดุ / ขนส่ง')]
+
+def svg_icon(name: str | None) -> Markup:
+    key = (name or '').strip().replace('fa-', '')
+    key = ICON_ALIAS.get(key, key)
+    return Markup('<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS.get(key, ICONS['stethoscope']) + '</svg>')
+
+# =============================================================================
+# 3. ฐานข้อมูล (ตารางของเว็บไซต์ ไม่ชนกับตารางของแอป)
 # =============================================================================
 if IS_SQLITE:
     engine = create_engine(DATABASE_URL, connect_args={'check_same_thread': False})
@@ -161,612 +190,1092 @@ site_audit = Table(
     Column('detail', Text),
 )
 
-
 def new_id() -> str:
     return uuid.uuid4().hex
-
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
-
-def audit(conn, actor: str, action: str, detail: str = '') -> None:
-    conn.execute(site_audit.insert().values(id=new_id(), created_at=utcnow(), actor=(actor or '')[:64],
+def audit(conn, actor_name: str, action: str, detail: str = '') -> None:
+    conn.execute(site_audit.insert().values(id=new_id(), created_at=utcnow(), actor=(actor_name or '')[:64],
                                             action=action[:64], detail=(detail or '')[:2000]))
 
-
 # =============================================================================
-# 3. รหัสผ่าน (รูปแบบเดียวกับ app.py เพื่อให้ใช้บัญชีร่วมกันได้)
+# 4. รหัสผ่านและ SSO (รูปแบบเดียวกับ app.py)
 # =============================================================================
 _ROUNDS = 200_000
-
+_LEGACY_SEP = chr(36)
 
 def hash_password(password: str) -> str:
     salt = secrets.token_bytes(16)
     dk = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), salt, _ROUNDS)
     return ':'.join(['pbkdf2_sha256', str(_ROUNDS), base64.b64encode(salt).decode(), base64.b64encode(dk).decode()])
 
-
 def verify_password(password: str, stored: str | None) -> bool:
     stored = stored or ''
-    sep = ':' if ':' in stored else '
+    sep = ':' if ':' in stored else _LEGACY_SEP
+    try:
+        _, rounds, salt_b64, hash_b64 = stored.split(sep)
+        dk = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), base64.b64decode(salt_b64), int(rounds))
+        return hmac.compare_digest(dk, base64.b64decode(hash_b64))
+    except (ValueError, TypeError):
+        return False
 
----
+def _b64u(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode().rstrip('=')
 
-## ไฟล์ 3: `website/templates/landing.html`
+def make_sso_token(user_id: str) -> str:
+    payload = json.dumps({'uid': user_id, 'exp': int(time.time()) + SSO_TTL, 'n': secrets.token_hex(8)},
+                         separators=(',', ':')).encode()
+    body = _b64u(payload)
+    sig = _b64u(hmac.new(SSO_SECRET.encode(), body.encode(), hashlib.sha256).digest())
+    return body + '.' + sig
 
-```html
-<!doctype html>
-<html lang="th">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ c.general.page_title }}</title>
-<meta name="description" content="{{ c.general.meta_description }}">
-<meta property="og:type" content="website">
-<meta property="og:title" content="{{ c.general.page_title }}">
-<meta property="og:description" content="{{ c.general.meta_description }}">
-{% if c.general.og_image %}<meta property="og:image" content="{{ request.url_root.rstrip('/') }}{{ media_url(c.general.og_image) }}">{% endif %}
-{% if c.general.favicon %}<link rel="icon" href="{{ media_url(c.general.favicon) }}">{% endif %}
-<meta name="csrf-token" content="{{ csrf_token() }}">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Noto+Serif+Thai:wght@600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
-<style>
-:root{--p:#5b3fd6;--p2:#4a30bf;--ink:#1b1340;--muted:#6b6785;--line:#e8e6f3;--soft:#f6f5fb;--r:14px}
-*{box-sizing:border-box}
-html{scroll-behavior:smooth;scroll-padding-top:90px}
-body{margin:0;font-family:'IBM Plex Sans Thai',system-ui,sans-serif;color:var(--ink);background:#fff;line-height:1.65}
-h1,h2,h3{font-family:'Noto Serif Thai',serif;line-height:1.35;margin:0 0 .5em}
-a{color:inherit;text-decoration:none}
-img{max-width:100%}
-.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:999px;padding:11px 22px;font-weight:600;font-size:15px;border:1.5px solid transparent;cursor:pointer;font-family:inherit;transition:.2s;line-height:1.3}
-.btn-primary{background:var(--p);color:#fff}.btn-primary:hover{background:var(--p2)}
-.btn-light{background:#fff;color:var(--p)}.btn-light:hover{background:#efeafd}
-.btn-ghost{border-color:rgba(255,255,255,.75);color:#fff}.btn-ghost:hover{background:rgba(255,255,255,.12)}
-.btn-outline{border-color:var(--p);color:var(--p);background:#fff}.btn-outline:hover{background:var(--soft)}
-.btn-sm{padding:7px 16px;font-size:14px}.btn-block{width:100%}
-.btn:disabled{opacity:.6;cursor:wait}
-.annc{background:var(--ink);color:#fff;text-align:center;font-size:14px;padding:8px 16px}
-.annc a{text-decoration:underline}
-.nav-wrap{position:sticky;top:0;z-index:50;padding:12px 20px;margin-bottom:-76px}
-.nav{position:relative;max-width:1120px;margin:0 auto;background:#fff;border-radius:14px;box-shadow:0 10px 30px rgba(20,10,60,.18);display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:10px 18px;gap:12px}
-.nav-links{display:flex;gap:18px;list-style:none;margin:0;padding:0;font-size:14px}
-.nav-links a:hover{color:var(--p)}
-.only-mobile{display:none}
-.brand{display:flex;flex-direction:column;align-items:center;line-height:1}
-.brand-name{font-family:'Noto Serif Thai',serif;font-weight:700;font-size:20px}
-.brand-sub{font-size:9px;letter-spacing:.35em;color:var(--p);margin-top:4px}
-.brand img{max-height:38px}
-.nav-actions{display:flex;justify-content:flex-end;align-items:center;gap:14px;font-size:14px}
-.nav-actions .link-login:hover{color:var(--p)}
-.dropdown{position:relative}
-.drop-menu{display:none;position:absolute;right:0;top:calc(100% + 12px);width:380px;max-height:72vh;overflow:auto;background:#fff;border-radius:14px;box-shadow:0 20px 50px rgba(20,10,60,.25);padding:8px;border:1px solid var(--line)}
-.dropdown.open .drop-menu{display:block}
-.drop-head{font-size:12px;color:var(--muted);padding:6px 12px 4px;letter-spacing:.04em}
-.drop-item{display:flex;gap:12px;align-items:flex-start;width:100%;text-align:left;background:#fff;border:0;padding:10px 12px;border-radius:10px;cursor:pointer;font-family:inherit;color:var(--ink)}
-.drop-item:hover{background:var(--soft)}
-.drop-item i{width:34px;height:34px;border-radius:10px;background:#efeafd;color:var(--p);display:grid;place-items:center;flex:none;font-size:15px}
-.drop-item b{display:block;font-size:14px;font-weight:600}
-.drop-item small{display:block;color:var(--muted);font-size:12.5px;line-height:1.45}
-.burger{display:none;background:none;border:0;font-size:20px;cursor:pointer;color:var(--ink);padding:4px}
-.hero{position:relative;color:#fff;background:linear-gradient(135deg,#7a64dc 0%,#3f2b97 50%,#4d66c9 100%);padding:150px 0 100px;overflow:hidden}
-.hero::before{content:'';position:absolute;inset:0;background-image:var(--hero-img,none);background-size:cover;background-position:center;opacity:.25}
-.hero-body{position:relative;text-align:center;max-width:780px;margin:0 auto;padding:0 20px}
-.badge{display:inline-block;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.3);border-radius:999px;padding:5px 14px;font-size:11px;letter-spacing:.18em;font-weight:600}
-.hero h1{font-size:clamp(32px,5vw,54px);margin:18px 0 14px}
-.hero .lead{font-size:17px;opacity:.92;margin:0 auto 28px;max-width:660px}
-.hero-actions{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
-.hero-note{font-size:13px;opacity:.8;margin-top:16px}
-.sec{padding:84px 0}.sec-soft{background:var(--soft)}
-.sec-head{text-align:center;max-width:660px;margin:0 auto 42px}
-.sec-head h2{font-size:clamp(24px,3vw,32px)}.sec-head p{color:var(--muted);margin:0}
-.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
-.card{background:#fff;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;display:flex;flex-direction:column;transition:.2s}
-.card:hover{transform:translateY(-3px);box-shadow:0 16px 36px rgba(40,20,120,.10)}
-.card-img{height:150px;background-size:cover;background-position:center;position:relative}
-.card-ico{position:absolute;left:16px;bottom:-17px;width:36px;height:36px;border-radius:10px;background:#fff;color:var(--p);display:grid;place-items:center;box-shadow:0 4px 12px rgba(0,0,0,.12)}
-.card-body{padding:28px 18px 20px;display:flex;flex-direction:column;flex:1}
-.card-body h3{font-size:17px}
-.card-body p{color:var(--muted);font-size:14px;margin:0 0 14px;flex:1}
-.more{color:var(--p);font-weight:600;font-size:14px}
-.center{text-align:center;margin-top:38px}
-.tabs{display:flex;justify-content:center;gap:4px;border-bottom:2px solid var(--line);max-width:600px;margin:0 auto 42px;flex-wrap:wrap}
-.tab{background:none;border:0;padding:10px 18px;font-family:inherit;font-size:15px;color:var(--muted);cursor:pointer;border-bottom:3px solid transparent;margin-bottom:-2px}
-.tab.active{color:var(--p);border-color:var(--p);font-weight:600}
-.tab-panel{display:none}.tab-panel.active{display:block}
-.split{display:grid;grid-template-columns:1.1fr .9fr;gap:48px;align-items:center}
-.split h3{font-size:clamp(22px,2.6vw,28px)}
-.split p{color:var(--muted)}
-.stats{display:flex;gap:36px;margin:22px 0 26px;flex-wrap:wrap}
-.stats b{display:block;font-size:22px;color:var(--p);font-family:'Noto Serif Thai',serif}
-.stats small{color:var(--muted);font-size:13px;display:block;max-width:230px}
-.split-img{border-radius:18px;min-height:320px;background-size:cover;background-position:center}
-.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
-.step{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:24px}
-.step-no{width:34px;height:34px;border-radius:50%;background:#efeafd;color:var(--p);display:grid;place-items:center;font-weight:700;margin-bottom:14px}
-.step h3{font-size:17px}.step p{color:var(--muted);font-size:14px;margin:0}
-.video-box{max-width:880px;margin:0 auto;aspect-ratio:16/9;border-radius:18px;overflow:hidden;background:#000;box-shadow:0 20px 50px rgba(20,10,60,.2)}
-.video-box iframe,.video-box video{width:100%;height:100%;border:0;display:block}
-.news{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
-.news-img{height:170px;background-size:cover;background-position:center;background-color:#ece9f8}
-.news-date{font-size:12.5px;color:var(--p);font-weight:600}
-.docs{max-width:820px;margin:0 auto;display:grid;gap:12px}
-.doc{display:flex;align-items:center;gap:16px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px 18px}
-.doc>i{font-size:22px;color:var(--p)}.doc div{flex:1}.doc small{color:var(--muted);display:block}
-.footer{background:var(--ink);color:#d9d6ee;padding:64px 0 0;font-size:14px}
-.foot-grid{display:grid;grid-template-columns:1.4fr 1fr 1.2fr 1fr;gap:36px}
-.footer h4{color:#fff;font-size:15px;margin:0 0 14px}
-.footer ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
-.footer a:hover{color:#fff}
-.footer .brand{align-items:flex-start}.footer .brand-name{color:#fff}.footer .brand-sub{color:#b9a9ff}
-.footer p{margin:14px 0 0}
-.contact-list li{display:flex;gap:10px}.contact-list i{width:16px;margin-top:5px;color:#b9a9ff}
-.socials{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
-.soc{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.09);color:#fff;font-size:16px;transition:.2s}
-.soc:hover{transform:translateY(-2px)}
-.soc-facebook:hover{background:#1877f2}.soc-linkedin:hover{background:#0a66c2}.soc-line:hover{background:#06c755}
-.soc-whatsapp:hover{background:#25d366}.soc-x:hover{background:#000}.soc-youtube:hover{background:#f00}
-.soc-instagram:hover{background:#d6249f}.soc-tiktok:hover{background:#010101}
-.foot-bottom{border-top:1px solid rgba(255,255,255,.1);margin-top:48px;padding:20px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font-size:13px;color:#a7a3c4}
-.foot-bottom a{margin-left:14px}
-.float{position:fixed;right:18px;bottom:18px;display:flex;flex-direction:column;gap:10px;z-index:60}
-.fab{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:25px;box-shadow:0 8px 20px rgba(0,0,0,.22);transition:.2s}
-.fab:hover{transform:scale(1.06)}
-.fab-line{background:#06c755}.fab-whatsapp{background:#25d366}
-.modal{position:fixed;inset:0;background:rgba(20,14,50,.55);display:none;align-items:center;justify-content:center;padding:20px;z-index:100}
-.modal.show{display:flex}
-.modal-card{background:#fff;border-radius:18px;width:100%;max-width:580px;max-height:92vh;overflow:auto;padding:30px;position:relative;box-shadow:0 30px 80px rgba(0,0,0,.3)}
-.modal-card.sm{max-width:420px}
-.modal-card h3{font-size:22px;margin-bottom:4px}
-.x{position:absolute;right:14px;top:8px;background:none;border:0;font-size:28px;cursor:pointer;color:var(--muted);line-height:1}
-.muted{color:var(--muted);font-size:14px;margin:0 0 6px}
-.form label{display:block;font-size:14px;font-weight:600;margin:14px 0 0}
-.form input,.form textarea,.form select{display:block;width:100%;margin-top:6px;padding:11px 13px;border:1.5px solid var(--line);border-radius:10px;font:inherit;font-weight:400;background:#fff}
-.form input:focus,.form textarea:focus{outline:none;border-color:var(--p)}
-.form .check{display:flex;gap:10px;align-items:flex-start;font-weight:400;font-size:13.5px}
-.form .check input{width:auto;margin-top:5px}
-.form .check a{color:var(--p);text-decoration:underline}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
-.form-msg{margin:14px 0 0;padding:10px 12px;border-radius:10px;font-size:14px}
-.form-msg.err{background:#fdecec;color:#b42318}.form-msg.ok{background:#ecfdf3;color:#067647}
-.form .btn{margin-top:20px}
-.divider{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:13px;margin:22px 0 12px}
-.divider::before,.divider::after{content:'';flex:1;height:1px;background:var(--line)}
-.choose{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
-.choose .drop-item{border:1px solid var(--line)}
-.alert-body{text-align:center}
-.alert-ico{width:58px;height:58px;border-radius:50%;background:#fff4e5;color:#d97706;display:grid;place-items:center;font-size:24px;margin:0 auto 14px}
-.alert-ico.ok{background:#ecfdf3;color:#067647}
-.alert-actions{display:flex;gap:10px;justify-content:center;margin-top:20px;flex-wrap:wrap}
-body.noscroll{overflow:hidden}
-@media(max-width:900px){
- .nav{grid-template-columns:auto 1fr auto}.burger{display:block}.brand{align-items:flex-start}
- .nav-links{display:none;position:absolute;left:0;right:0;top:calc(100% + 8px);background:#fff;flex-direction:column;gap:12px;padding:16px 18px;border-radius:14px;box-shadow:0 20px 40px rgba(20,10,60,.2)}
- .nav.open .nav-links{display:flex}.only-mobile{display:list-item}
- .cards,.steps,.news{grid-template-columns:1fr 1fr}.split{grid-template-columns:1fr}.foot-grid{grid-template-columns:1fr 1fr}
- .drop-menu{width:min(380px,calc(100vw - 40px))}
+# =============================================================================
+# 5. เนื้อหาเริ่มต้น (แก้ไขได้ทั้งหมดจากหลังบ้าน)
+# =============================================================================
+PRIVACY_DEFAULT = """{company} ("ผู้ให้บริการ") ให้ความสำคัญกับการคุ้มครองข้อมูลส่วนบุคคลของผู้ใช้บริการแพลตฟอร์ม Teleseven ตามพระราชบัญญัติคุ้มครองข้อมูลส่วนบุคคล พ.ศ. 2562 (PDPA) นโยบายนี้อธิบายว่าเราเก็บ ใช้ และเปิดเผยข้อมูลของท่านอย่างไร
+
+1. ข้อมูลที่เราเก็บรวบรวม
+- ข้อมูลระบุตัวตนและการติดต่อ เช่น ชื่อ-นามสกุล อีเมล เบอร์โทรศัพท์ ที่อยู่สำหรับจัดส่งยา
+- ข้อมูลสุขภาพ ซึ่งเป็นข้อมูลอ่อนไหวตามมาตรา 26 เช่น อาการ ประวัติการรักษา ประวัติแพ้ยา ผลการวินิจฉัย และใบสั่งยา เราเก็บข้อมูลประเภทนี้เมื่อได้รับความยินยอมโดยชัดแจ้งจากท่านเท่านั้น
+- ข้อมูลการชำระเงินและการทำธุรกรรม
+- ข้อมูลการใช้งานระบบ เช่น วันเวลาที่เข้าใช้งาน และบันทึกการเข้าถึงข้อมูล
+
+2. วัตถุประสงค์ในการใช้ข้อมูล
+- ให้บริการนัดหมาย ปรึกษาแพทย์ทางไกล ออกใบสั่งยา จ่ายยา และจัดส่งยา
+- บันทึกเวชระเบียนเพื่อความต่อเนื่องและความปลอดภัยในการรักษา
+- รับชำระเงิน ออกเอกสารทางบัญชี และปฏิบัติตามกฎหมาย
+- ติดต่อสื่อสารเกี่ยวกับนัดหมายและบริการ
+
+3. การเปิดเผยข้อมูล
+เราเปิดเผยข้อมูลเฉพาะเท่าที่จำเป็นแก่แพทย์ สถานพยาบาล ร้านยา และผู้ให้บริการจัดส่งที่เกี่ยวข้องกับการรักษาของท่าน หรือเมื่อกฎหมายกำหนด เราไม่ขายข้อมูลส่วนบุคคลของท่าน
+
+4. ระยะเวลาในการเก็บข้อมูล
+เราเก็บข้อมูลเท่าที่จำเป็นตามวัตถุประสงค์ และตามระยะเวลาที่กฎหมายว่าด้วยสถานพยาบาลและกฎหมายอื่นกำหนด
+
+5. สิทธิของเจ้าของข้อมูล
+ท่านมีสิทธิขอเข้าถึงและขอรับสำเนาข้อมูล ขอแก้ไขข้อมูลให้ถูกต้อง ขอลบหรือทำลายข้อมูล ขอระงับหรือคัดค้านการใช้ข้อมูล ขอโอนย้ายข้อมูล และถอนความยินยอมได้ทุกเมื่อ รวมถึงร้องเรียนต่อสำนักงานคณะกรรมการคุ้มครองข้อมูลส่วนบุคคล
+
+6. การรักษาความปลอดภัย
+เราเข้ารหัสการรับส่งข้อมูล จำกัดสิทธิ์การเข้าถึงเฉพาะผู้เกี่ยวข้องกับการรักษา และบันทึกทุกการเข้าถึงเพื่อตรวจสอบย้อนหลัง
+
+7. ติดต่อเจ้าหน้าที่คุ้มครองข้อมูลส่วนบุคคล (DPO)
+อีเมล: {dpo_email}"""
+
+TERMS_DEFAULT = """ข้อกำหนดนี้เป็นข้อตกลงระหว่างผู้ใช้บริการกับ {company} ในการใช้แพลตฟอร์ม Teleseven
+
+1. ลักษณะของบริการ
+Teleseven เป็นแพลตฟอร์มที่เชื่อมผู้ป่วยกับแพทย์ สถานพยาบาล และร้านยาที่ได้รับอนุญาต การวินิจฉัยและการรักษาเป็นความรับผิดชอบของผู้ประกอบวิชาชีพที่ให้บริการแก่ท่าน
+
+2. ไม่ใช่บริการฉุกเฉิน
+บริการนี้ไม่ใช้สำหรับเหตุฉุกเฉิน หากมีอาการรุนแรง โปรดโทร 1669 หรือไปห้องฉุกเฉินที่ใกล้ที่สุดทันที
+
+3. บัญชีผู้ใช้
+ท่านต้องให้ข้อมูลที่ถูกต้องและเป็นจริง และเก็บรักษารหัสผ่านเป็นความลับ
+
+4. การชำระเงิน การยกเลิก และการเลื่อนนัด
+- ยกเลิกล่วงหน้าอย่างน้อย 24 ชั่วโมงก่อนเวลานัด ได้รับเงินคืนเต็มจำนวน
+- เลื่อนนัดได้สูงสุด 2 ครั้ง โดยต้องเลื่อนก่อนเวลานัดอย่างน้อย 2 ชั่วโมง
+- กรณีไม่มาตามนัด ขอสงวนสิทธิ์ไม่คืนค่าปรึกษา
+
+5. ยาและการจัดส่ง
+ยาทุกรายการจ่ายตามใบสั่งของแพทย์และผ่านการตรวจสอบของเภสัชกร ยาบางประเภทอาจจัดส่งไม่ได้ตามที่กฎหมายกำหนด
+
+6. พาร์ทเนอร์
+แพทย์ สถานพยาบาล และร้านยาต้องผ่านการตรวจสอบใบอนุญาตก่อนให้บริการ และปฏิบัติตามมาตรฐานวิชาชีพและกฎหมายที่เกี่ยวข้อง
+
+7. การติดต่อ
+อีเมล: {email}"""
+
+DEFAULT_CONTENT = {
+    'general': {
+        'site_name': 'Teleseven', 'logo_part1': 'Tele', 'logo_part2': 'seven', 'logo_sub': 'HEALTH', 'logo': '',
+        'page_title': 'Teleseven — ปรึกษาแพทย์ออนไลน์ เวชระเบียนมาตรฐาน และร้านยาใกล้บ้าน',
+        'meta_description': 'Teleseven แพลตฟอร์มการแพทย์ทางไกล ปรึกษาแพทย์ผ่านวิดีโอ รับใบสั่งยาอิเล็กทรอนิกส์และจัดส่งยา'
+                            'จากร้านยาใกล้บ้าน พร้อมเวชระเบียนตามมาตรฐาน HL7 FHIR สำหรับผู้ป่วย คลินิก แพทย์ และร้านยา',
+        'og_title': 'Teleseven — เชื่อมคุณสู่สุขภาพที่ดีกว่า',
+        'og_description': 'ปรึกษาแพทย์ออนไลน์ รับยาถึงบ้าน และเวชระเบียนมาตรฐานสากล ในระบบเดียว',
+        'canonical_url': 'https://www.teleseven.org/', 'og_image': '', 'favicon': '',
+    },
+    'announcement': {'enabled': False, 'text': '', 'link': ''},
+    'nav': [
+        {'label': 'ผู้รับบริการ', 'href': '#care'},
+        {'label': 'คลินิกและโรงพยาบาล', 'href': '#partners:0'},
+        {'label': 'แพทย์', 'href': '#partners:1'},
+        {'label': 'ร้านยา', 'href': '#partners:2'},
+    ],
+    'hero': {
+        'badge': 'VIRTUAL CARE PLATFORM',
+        'title': 'เชื่อมคุณสู่สุขภาพที่ดีกว่า',
+        'subtitle': 'Teleseven เชื่อมผู้ป่วยกับแพทย์ คลินิก และร้านยาในระบบเดียว ตั้งแต่นัดหมาย ปรึกษาผ่านวิดีโอ '
+                    'ไปจนถึงรับยาถึงบ้าน พร้อมเวชระเบียนที่บันทึกตามมาตรฐานสากล',
+        'primary_text': 'เริ่มปรึกษาแพทย์', 'primary_link': '#login',
+        'secondary_text': 'ดูขั้นตอนการใช้งาน', 'secondary_link': '#how',
+        'note': 'ไม่ใช่บริการสำหรับเหตุฉุกเฉิน · กรณีฉุกเฉินโทร 1669',
+        'background': '',
+    },
+    'sections': {
+        'services_title': 'การดูแลที่คุณต้องการ ครบในที่เดียว',
+        'services_subtitle': 'เลือกบริการที่ตรงกับความต้องการ พบแพทย์ที่ผ่านการตรวจสอบใบอนุญาตแล้ว จากที่บ้านหรือที่ทำงาน',
+        'services_button_text': 'เริ่มรับการดูแล', 'services_button_link': '#login',
+        'partners_title': 'เปลี่ยนการแพทย์ทางไกล\nให้เป็นพลังสู่สุขภาพที่ดีกว่า',
+        'partners_subtitle': 'แพลตฟอร์ม SaaS ที่คลินิก แพทย์อิสระ และร้านยา เปิดบัญชีและทำงานร่วมกันได้ในระบบเดียว',
+        'steps_title': 'ใช้งานง่ายใน 3 ขั้นตอน',
+        'steps_subtitle': 'ลงทะเบียนครั้งเดียว ใช้บริการได้กับทุกแพทย์และคลินิกในเครือข่าย',
+        'standards_title': 'ข้อมูลสุขภาพของคุณ ปลอดภัยและเป็นมาตรฐาน',
+        'standards_subtitle': 'ระบบเวชระเบียนและความเป็นส่วนตัวออกแบบตามมาตรฐานที่ใช้ในวงการสาธารณสุขทั่วโลก',
+        'standards_fineprint': 'ระบบออกแบบให้สอดคล้องกับมาตรฐานข้างต้น ข้อความนี้ไม่ได้หมายความว่าได้รับการรับรองจากหน่วยงานใด',
+        'faq_title': 'คำถามที่พบบ่อย',
+        'faq_subtitle': 'หากไม่พบคำตอบที่ต้องการ ติดต่อทีมงานได้ตามช่องทางด้านล่าง',
+        'news_title': 'ข่าวสารและกิจกรรม', 'show_news': True,
+        'docs_title': 'เอกสารดาวน์โหลด', 'show_docs': True,
+    },
+    'services': [
+        {'icon': 'stethoscope', 'title': 'ปรึกษาแพทย์ทั่วไป',
+         'desc': 'ไข้หวัด ภูมิแพ้ ปวดหัว ท้องเสีย หรืออาการเจ็บป่วยเล็กน้อย ปรึกษาผ่านวิดีโอ แชท หรือโทรเสียง',
+         'link_text': 'นัดพบแพทย์', 'link': '#login', 'link2_text': '', 'link2': '',
+         'image': '', 'color1': '#CFC6FF', 'color2': '#7B61FF'},
+        {'icon': 'doctor', 'title': 'แพทย์เฉพาะทาง',
+         'desc': 'พบอายุรแพทย์ แพทย์ผิวหนัง กุมารแพทย์ และสาขาอื่น ๆ จากคลินิกและแพทย์อิสระในเครือข่าย',
+         'link_text': 'ค้นหาแพทย์เฉพาะทาง', 'link': '#login', 'link2_text': '', 'link2': '',
+         'image': '', 'color1': '#BDE7F0', 'color2': '#3C9DB8'},
+        {'icon': 'heart', 'title': 'สุขภาพใจ',
+         'desc': 'ปรึกษาจิตแพทย์และผู้เชี่ยวชาญเรื่องความเครียด ความวิตกกังวล การนอนหลับ ในพื้นที่ที่เป็นส่วนตัว',
+         'link_text': 'นัดปรึกษา', 'link': '#login', 'link2_text': '', 'link2': '',
+         'image': '', 'color1': '#FAD7E4', 'color2': '#C9577F'},
+        {'icon': 'pulse', 'title': 'ดูแลโรคเรื้อรัง',
+         'desc': 'ติดตามอาการเบาหวาน ความดันโลหิตสูง และไขมันในเลือดกับแพทย์คนเดิม พร้อมต่อยาอย่างต่อเนื่อง',
+         'link_text': 'นัดติดตามอาการ', 'link': '#login', 'link2_text': 'ต่อยาเดิม', 'link2': '#login',
+         'image': '', 'color1': '#FCE3C2', 'color2': '#E08A2E'},
+        {'icon': 'pharmacy', 'title': 'ร้านยาและจัดส่งยา',
+         'desc': 'ใบสั่งยาอิเล็กทรอนิกส์ส่งตรงถึงร้านยาใกล้บ้าน เภสัชกรตรวจสอบก่อนจ่ายยา และจัดส่งถึงมือคุณ',
+         'link_text': 'ติดตามคำสั่งซื้อยา', 'link': '#login', 'link2_text': '', 'link2': '',
+         'image': '', 'color1': '#CDEFD8', 'color2': '#2E9E62'},
+        {'icon': 'record', 'title': 'เวชระเบียนของฉัน',
+         'desc': 'ดูประวัติการรักษา ประวัติแพ้ยา และรายการยาได้ทุกที่ ข้อมูลเดียวใช้ได้กับทุกคลินิกในเครือข่าย',
+         'link_text': 'เข้าดูเวชระเบียน', 'link': '#login', 'link2_text': '', 'link2': '',
+         'image': '', 'color1': '#D9DCEB', 'color2': '#4A5385'},
+    ],
+    'partners': [
+        {'tab': 'คลินิกและโรงพยาบาล', 'heading': 'คลินิกออนไลน์ของคุณ\nพร้อมใช้งานโดยไม่ต้องลงทุนระบบเอง',
+         'desc': 'จัดการแพทย์ ตารางนัด ห้องตรวจออนไลน์ เวชระเบียน และการเงินจากแดชบอร์ดเดียว '
+                 'กำหนดค่าปรึกษาและส่วนแบ่งแพทย์ได้เอง และเลือกจ่ายยาจากห้องยาของคลินิกหรือร้านยาในเครือข่าย',
+         'stat1_value': '3 รูปแบบ', 'stat1_label': 'การจัดยา: ร้านในเครือ · ร้านเครือข่าย · แบบผสม',
+         'stat2_value': '1 แดชบอร์ด', 'stat2_label': 'นัดหมาย เวชระเบียน รายได้ และรายงาน',
+         'button_text': 'สมัครเป็นคลินิกพาร์ทเนอร์', 'button_link': '#register:clinic',
+         'image': '', 'image_alt': 'ทีมแพทย์ในคลินิก', 'color1': '#CFC6FF', 'color2': '#4B2FD6'},
+        {'tab': 'แพทย์อิสระ', 'heading': 'เปิดคลินิกออนไลน์ส่วนตัว\nรับรายได้อย่างโปร่งใส',
+         'desc': 'ตั้งเวลาออกตรวจ ราคา และช่องทางปรึกษาได้เอง ระบบคำนวณ Doctor fee หักภาษี ณ ที่จ่าย '
+                 'และโอนรายได้ตามรอบ พร้อมแสดงทุกรายการที่หักให้ตรวจสอบได้',
+         'stat1_value': 'T+2', 'stat1_label': 'รอบปิดยอดรายได้หลังให้บริการ',
+         'stat2_value': 'ทุกรายการ', 'stat2_label': 'แสดงค่าธรรมเนียมและภาษีที่หักอย่างชัดเจน',
+         'button_text': 'สมัครเป็นแพทย์ในเครือข่าย', 'button_link': '#register:solo_doctor',
+         'image': '', 'image_alt': 'แพทย์ให้คำปรึกษาผ่านวิดีโอ', 'color1': '#BDE7F0', 'color2': '#2C7F98'},
+        {'tab': 'ร้านยา', 'heading': 'รับใบสั่งยาจากแพทย์\nในพื้นที่ที่คุณให้บริการ',
+         'desc': 'ระบบส่งใบสั่งยาให้ร้านที่เหมาะสมที่สุดตามระยะทาง สต็อก และประวัติการให้บริการ '
+                 'เภสัชกรตรวจใบสั่งยาก่อนรับออเดอร์ และติดตามการจัดส่งได้ในระบบเดียว',
+         'stat1_value': 'ตามโซน', 'stat1_label': 'รับออเดอร์จากผู้ป่วยในพื้นที่ที่กำหนด',
+         'stat2_value': 'เภสัชกรตรวจก่อน', 'stat2_label': 'ทุกใบสั่งยาผ่านการตรวจสอบก่อนจ่ายยา',
+         'button_text': 'สมัครเป็นร้านยาพาร์ทเนอร์', 'button_link': '#register:pharmacy',
+         'image': '', 'image_alt': 'เภสัชกรในร้านยา', 'color1': '#CDEFD8', 'color2': '#2E9E62'},
+    ],
+    'steps': [
+        {'title': 'เลือกแพทย์และเวลา', 'desc': 'ดูประวัติแพทย์ ค่าบริการ และเวลาว่าง แล้วจองนัดพร้อมชำระเงินออนไลน์'},
+        {'title': 'ปรึกษาผ่านวิดีโอ', 'desc': 'แพทย์เห็นประวัติแพ้ยาและการรักษาเดิมของคุณ ช่วยให้การวินิจฉัยปลอดภัยยิ่งขึ้น'},
+        {'title': 'รับยาถึงบ้าน', 'desc': 'ใบสั่งยาส่งถึงร้านยาใกล้บ้าน เภสัชกรตรวจสอบและจัดส่ง ติดตามสถานะได้ตลอด'},
+    ],
+    'standards': [
+        {'title': 'HL7 FHIR R4', 'desc': 'มาตรฐานแลกเปลี่ยนข้อมูลสุขภาพ'},
+        {'title': 'OpenMRS', 'desc': 'ระบบเวชระเบียนโอเพนซอร์ส'},
+        {'title': 'ICD-10', 'desc': 'รหัสการวินิจฉัยโรคสากล'},
+        {'title': 'PDPA', 'desc': 'ขอความยินยอมก่อนเก็บข้อมูลสุขภาพ'},
+        {'title': 'ตรวจสอบใบอนุญาต', 'desc': 'แพทย์และร้านยาก่อนเปิดให้บริการ'},
+    ],
+    'faq': [
+        {'q': 'ต้องเตรียมอะไรก่อนพบแพทย์ออนไลน์',
+         'a': 'โทรศัพท์หรือคอมพิวเตอร์ที่มีกล้องและไมโครโฟน อินเทอร์เน็ตที่เสถียร รายละเอียดอาการ รายการยาที่ใช้อยู่ และประวัติการแพ้ยา'},
+        {'q': 'ข้อมูลสุขภาพของฉันปลอดภัยไหม',
+         'a': 'ระบบขอความยินยอมก่อนเก็บข้อมูลสุขภาพ เฉพาะแพทย์และผู้ให้บริการที่ดูแลคุณเท่านั้นที่เข้าถึงได้ '
+              'ทุกการเข้าถึงถูกบันทึกไว้ตรวจสอบย้อนหลัง และคุณใช้สิทธิตาม PDPA ได้ เช่น ขอดู ขอแก้ไข หรือถอนความยินยอม'},
+        {'q': 'ได้รับยาอย่างไร',
+         'a': 'เมื่อแพทย์สั่งยา ใบสั่งยาอิเล็กทรอนิกส์จะส่งไปยังร้านยาที่มีเภสัชกรในพื้นที่ของคุณ '
+              'เภสัชกรตรวจสอบก่อนจ่ายยา แล้วจัดส่งถึงที่อยู่ของคุณ'},
+        {'q': 'ยกเลิกหรือเลื่อนนัดได้ไหม',
+         'a': 'ยกเลิกล่วงหน้าอย่างน้อย 24 ชั่วโมงได้รับเงินคืนเต็มจำนวน และเลื่อนนัดได้สูงสุด 2 ครั้ง '
+              'โดยต้องเลื่อนก่อนเวลานัดอย่างน้อย 2 ชั่วโมง'},
+        {'q': 'แพทย์ คลินิก และร้านยาเข้าร่วมได้อย่างไร',
+         'a': 'กดปุ่ม "ลงทะเบียน" แล้วเลือกประเภทของคุณ กรอกข้อมูลและแนบเอกสาร เช่น ใบอนุญาตประกอบวิชาชีพหรือใบอนุญาตสถานพยาบาล '
+              'ทีมงานจะตรวจสอบก่อนเปิดให้รับนัดหรือรับออเดอร์'},
+        {'q': 'ใช้บริการกรณีฉุกเฉินได้ไหม',
+         'a': 'ไม่ได้ หากมีอาการรุนแรง เช่น เจ็บแน่นหน้าอก หายใจลำบาก แขนขาอ่อนแรงเฉียบพลัน หรือหมดสติ '
+              'ให้โทร 1669 หรือไปห้องฉุกเฉินที่ใกล้ที่สุดทันที'},
+    ],
+    'cta': {
+        'title': 'พร้อมดูแลสุขภาพของคุณแล้ววันนี้',
+        'subtitle': 'ลงทะเบียนฟรี แล้วเลือกพบแพทย์ในเวลาที่สะดวก',
+        'primary_text': 'ลงทะเบียนผู้ป่วย', 'primary_link': '#register:patient',
+        'secondary_text': 'สำหรับคลินิกและแพทย์', 'secondary_link': '#partners:0',
+        'emergency_title': '⚠ ไม่ใช่บริการฉุกเฉิน',
+        'emergency_text': 'หากมีอาการรุนแรง เช่น เจ็บแน่นหน้าอกเฉียบพลัน หายใจไม่ออก แขนขาอ่อนแรง หรือได้รับอุบัติเหตุรุนแรง '
+                          'โปรดโทร 1669 หรือไปห้องฉุกเฉินของโรงพยาบาลที่ใกล้ที่สุดทันที',
+    },
+    'video': {'enabled': False, 'title': 'รู้จัก Teleseven ใน 2 นาที', 'subtitle': '', 'youtube_url': '',
+              'video': '', 'poster': ''},
+    'news': [],
+    'documents': [],
+    'contact': {'company_name': '', 'address': '', 'phone': '', 'email': '', 'line_id': '',
+                'hours': '', 'dpo_email': ''},
+    'social': {'facebook': '', 'linkedin': '', 'line': '', 'whatsapp': '', 'x': '', 'youtube': '',
+               'instagram': '', 'tiktok': '', 'show_floating': True},
+    'registration': [
+        {'code': 'patient', 'label': 'ผู้ป่วย / ผู้รับบริการ', 'desc': 'จองนัด ปรึกษาแพทย์ และรับยาถึงบ้าน',
+         'icon': 'user', 'target': 'patient', 'license_label': '', 'enabled': True},
+        {'code': 'solo_doctor', 'label': 'แพทย์อิสระ', 'desc': 'เปิดคลินิกออนไลน์ของตัวเอง ตั้งราคาและเวลาทำงานเอง',
+         'icon': 'doctor', 'target': 'partner', 'license_label': 'เลขที่ใบอนุญาตประกอบวิชาชีพเวชกรรม (ว.)',
+         'enabled': True},
+        {'code': 'clinic', 'label': 'แพทย์คลินิก / โรงพยาบาล', 'desc': 'เปิดบริการออนไลน์ให้แพทย์ทุกคนในสถานพยาบาล',
+         'icon': 'hospital', 'target': 'partner', 'license_label': 'เลขที่ใบอนุญาตประกอบกิจการสถานพยาบาล',
+         'enabled': True},
+        {'code': 'caregiver', 'label': 'ศูนย์ดูแลผู้ป่วย (Caregiver Center)',
+         'desc': 'ดูแลผู้สูงอายุและผู้ป่วยที่บ้าน ร่วมกับแพทย์บนแพลตฟอร์ม', 'icon': 'heart', 'target': 'partner',
+         'license_label': 'เลขที่ใบอนุญาตประกอบกิจการ', 'enabled': True},
+        {'code': 'pharmacy', 'label': 'ร้านยา', 'desc': 'รับใบสั่งยาออนไลน์และจัดส่งยาในพื้นที่',
+         'icon': 'pharmacy', 'target': 'partner', 'license_label': 'เลขที่ใบอนุญาตขายยา (ข.ย.)', 'enabled': True},
+        {'code': 'insurer', 'label': 'บริษัทประกันสุขภาพ', 'desc': 'เชื่อมสิทธิ์ประกันและการเคลมค่าบริการ',
+         'icon': 'shield', 'target': 'partner', 'license_label': 'เลขทะเบียนนิติบุคคล / ใบอนุญาต คปภ.',
+         'enabled': True},
+        {'code': 'sso', 'label': 'กองทุนประกันสังคม', 'desc': 'ความร่วมมือดูแลผู้ประกันตนผ่านระบบออนไลน์',
+         'icon': 'building', 'target': 'partner', 'license_label': 'หน่วยงาน / สำนักงานเขต', 'enabled': True},
+        {'code': 'nhso', 'label': 'สปสช.', 'desc': 'ความร่วมมือบริการตามสิทธิหลักประกันสุขภาพแห่งชาติ',
+         'icon': 'landmark', 'target': 'partner', 'license_label': 'หน่วยงาน / สำนักงานเขต', 'enabled': True},
+        {'code': 'ambulance', 'label': 'รถพยาบาล (รับ-ส่งผู้ป่วย)',
+         'desc': 'รับส่งผู้ป่วยไปตรวจต่อที่โรงพยาบาลหลังปรึกษาแพทย์ (ไม่ใช่บริการฉุกเฉิน)', 'icon': 'truck',
+         'target': 'partner', 'license_label': 'เลขทะเบียนนิติบุคคล / ใบอนุญาตประกอบกิจการ', 'enabled': True},
+        {'code': 'logistics', 'label': 'บริษัทขนส่งยา',
+         'desc': 'เช่น ไปรษณีย์ไทย Flash Express ร่วมจัดส่งยาถึงบ้านผู้ป่วย', 'icon': 'package',
+         'target': 'partner', 'license_label': 'เลขทะเบียนนิติบุคคล', 'enabled': True},
+    ],
+    'footer': {
+        'about': 'แพลตฟอร์มการแพทย์ทางไกลสำหรับผู้ป่วย คลินิก แพทย์ และร้านยา',
+        'copyright': '© {year} Teleseven. สงวนลิขสิทธิ์',
+        'emergency_note': 'กรณีฉุกเฉินโทร 1669',
+    },
+    'legal': {
+        'updated': '', 'privacy_title': 'นโยบายความเป็นส่วนตัว', 'privacy_body': PRIVACY_DEFAULT,
+        'terms_title': 'ข้อกำหนดการใช้บริการ', 'terms_body': TERMS_DEFAULT,
+    },
 }
-@media(max-width:600px){
- .cards,.steps,.news,.choose,.grid2,.foot-grid{grid-template-columns:1fr}
- .nav-actions .link-login{display:none}.hero{padding-top:130px}
-}
-</style>
-</head>
-<body>
 
-{% if c.announcement.enabled and c.announcement.text %}
-<div class="annc">{% if c.announcement.link %}<a href="{{ c.announcement.link|safe_href }}">{{ c.announcement.text }} →</a>{% else %}{{ c.announcement.text }}{% endif %}</div>
-{% endif %}
+# =============================================================================
+# 6. โครงสร้างฟอร์มหลังบ้าน
+# =============================================================================
+LINK_HELP = ('#care #how #standards #faq #contact = เลื่อนไปยังส่วนนั้น · #partners:0 / :1 / :2 = เปิดแท็บพาร์ทเนอร์ '
+             '· #login = หน้าต่างเข้าสู่ระบบ · #register = เลือกประเภทลงทะเบียน · #register:clinic = เปิดฟอร์มประเภทนั้นทันที '
+             '· หรือใส่ https://...')
+COLOR_HELP = 'สีพื้นเมื่อไม่มีรูป รูปแบบ #RRGGBB เช่น #CFC6FF'
 
-<div class="nav-wrap">
-  <nav class="nav" id="nav">
-    <button class="burger" type="button" aria-label="เมนู" data-toggle-menu><i class="fa-solid fa-bars"></i></button>
-    <ul class="nav-links">
-      {% for n in c.nav %}<li><a href="{{ n.href|safe_href }}">{{ n.label }}</a></li>{% endfor %}
-      <li class="only-mobile"><a href="#login">เข้าสู่ระบบ</a></li>
-    </ul>
-    <a class="brand" href="#top" aria-label="{{ c.general.site_name }}">
-      {% if c.general.logo %}<img src="{{ media_url(c.general.logo) }}" alt="{{ c.general.site_name }}">
-      {% else %}<span class="brand-name">{{ c.general.logo_text }}</span><span class="brand-sub">{{ c.general.logo_sub }}</span>{% endif %}
-    </a>
-    <div class="nav-actions">
-      <a href="#login" class="link-login">เข้าสู่ระบบ</a>
-      <div class="dropdown" id="regDrop">
-        <button type="button" class="btn btn-primary btn-sm" data-toggle-drop aria-haspopup="true">ลงทะเบียน <i class="fa-solid fa-chevron-down" style="font-size:11px"></i></button>
-        <div class="drop-menu" role="menu">
-          <div class="drop-head">เลือกประเภทผู้ใช้งาน</div>
-          {% for r in reg_types %}
-          <button type="button" class="drop-item" data-reg="{{ r.code }}" role="menuitem">
-            <i class="fa-solid {{ r.icon or 'fa-user' }}"></i><span><b>{{ r.label }}</b><small>{{ r.desc }}</small></span>
-          </button>
-          {% endfor %}
-        </div>
-      </div>
-    </div>
-  </nav>
-</div>
+def F(key, label, type='text', **kw):
+    return {'key': key, 'label': label, 'type': type, **kw}
 
-<header class="hero" id="top" {% if c.hero.background %}style="--hero-img:url('{{ media_url(c.hero.background) }}')"{% endif %}>
-  <div class="hero-body">
-    {% if c.hero.badge %}<span class="badge">{{ c.hero.badge }}</span>{% endif %}
-    <h1>{{ c.hero.title }}</h1>
-    <p class="lead">{{ c.hero.subtitle }}</p>
-    <div class="hero-actions">
-      {% if c.hero.primary_text %}<a class="btn btn-light" href="{{ c.hero.primary_link|safe_href }}">{{ c.hero.primary_text }}</a>{% endif %}
-      {% if c.hero.secondary_text %}<a class="btn btn-ghost" href="{{ c.hero.secondary_link|safe_href }}">{{ c.hero.secondary_text }}</a>{% endif %}
-    </div>
-    {% if c.hero.note %}<div class="hero-note">{{ c.hero.note }}</div>{% endif %}
-  </div>
-</header>
+ICON_FIELD = F('icon', 'ไอคอน', 'select', options=ICON_OPTIONS)
 
-<section class="sec sec-soft" id="services">
-  <div class="wrap">
-    <div class="sec-head"><h2>{{ c.sections.services_title }}</h2><p>{{ c.sections.services_subtitle }}</p></div>
-    <div class="cards">
-      {% for s in c.services %}
-      <article class="card">
-        <div class="card-img" style="{% if s.image %}background-image:url('{{ media_url(s.image) }}'){% else %}background:linear-gradient(135deg,{{ s.color1|css_color('#c4b5fd') }},{{ s.color2|css_color('#7c3aed') }}){% endif %}">
-          <span class="card-ico"><i class="fa-solid {{ s.icon or 'fa-stethoscope' }}"></i></span>
-        </div>
-        <div class="card-body">
-          <h3>{{ s.title }}</h3><p>{{ s.desc }}</p>
-          {% if s.link_text %}<a class="more" href="{{ s.link|safe_href }}">{{ s.link_text }} →</a>{% endif %}
-        </div>
-      </article>
-      {% endfor %}
-    </div>
-    {% if c.sections.services_button_text %}
-    <div class="center"><a class="btn btn-primary" href="{{ c.sections.services_button_link|safe_href }}">{{ c.sections.services_button_text }}</a></div>
-    {% endif %}
-  </div>
-</section>
+SCHEMA = [
+    {'key': 'general', 'title': 'ข้อมูลทั่วไปและ SEO', 'icon': 'fa-gear', 'kind': 'object', 'fields': [
+        F('site_name', 'ชื่อเว็บไซต์'), F('logo_part1', 'โลโก้ ส่วนแรก (สีเข้ม)'), F('logo_part2', 'โลโก้ ส่วนหลัง (สีม่วง)'),
+        F('logo_sub', 'คำใต้โลโก้'), F('logo', 'โลโก้แบบรูปภาพ (ถ้าใส่ จะใช้แทนตัวอักษร)', 'image'),
+        F('page_title', 'ชื่อหน้าเว็บ (แท็บเบราว์เซอร์และ Google)'),
+        F('meta_description', 'คำอธิบายเว็บไซต์สำหรับ Google', 'textarea'),
+        F('og_title', 'หัวข้อเมื่อแชร์ลิงก์ (Facebook / LINE)'), F('og_description', 'คำอธิบายเมื่อแชร์ลิงก์', 'textarea'),
+        F('og_image', 'รูปเมื่อแชร์ลิงก์ (แนะนำ 1200×630)', 'image'),
+        F('canonical_url', 'ที่อยู่หลักของเว็บไซต์'), F('favicon', 'ไอคอนบนแท็บเบราว์เซอร์', 'image')]},
+    {'key': 'announcement', 'title': 'แถบประกาศด้านบน', 'icon': 'fa-bullhorn', 'kind': 'object', 'fields': [
+        F('enabled', 'แสดงแถบประกาศ', 'checkbox'), F('text', 'ข้อความประกาศ'), F('link', 'ลิงก์ (ถ้ามี)', help=LINK_HELP)]},
+    {'key': 'nav', 'title': 'เมนูด้านบน', 'icon': 'fa-bars', 'kind': 'list', 'fields': [
+        F('label', 'ชื่อเมนู'), F('href', 'ลิงก์', help=LINK_HELP)]},
+    {'key': 'hero', 'title': 'ส่วนหัว (Hero)', 'icon': 'fa-image', 'kind': 'object', 'fields': [
+        F('badge', 'ป้ายข้อความเล็ก'), F('title', 'หัวข้อหลัก'), F('subtitle', 'คำอธิบาย', 'textarea'),
+        F('primary_text', 'ปุ่มหลัก: ข้อความ'), F('primary_link', 'ปุ่มหลัก: ลิงก์', help=LINK_HELP),
+        F('secondary_text', 'ปุ่มรอง: ข้อความ'), F('secondary_link', 'ปุ่มรอง: ลิงก์', help=LINK_HELP),
+        F('note', 'ข้อความใต้ปุ่ม'), F('background', 'ภาพพื้นหลัง (แนะนำ 1920×900)', 'image')]},
+    {'key': 'sections', 'title': 'หัวข้อแต่ละส่วน', 'icon': 'fa-heading', 'kind': 'object', 'fields': [
+        F('services_title', 'บริการ: หัวข้อ'), F('services_subtitle', 'บริการ: คำอธิบาย', 'textarea'),
+        F('services_button_text', 'บริการ: ข้อความปุ่ม'), F('services_button_link', 'บริการ: ลิงก์ปุ่ม', help=LINK_HELP),
+        F('partners_title', 'พาร์ทเนอร์: หัวข้อ (ขึ้นบรรทัดใหม่ได้)', 'textarea'),
+        F('partners_subtitle', 'พาร์ทเนอร์: คำอธิบาย', 'textarea'),
+        F('steps_title', 'ขั้นตอน: หัวข้อ'), F('steps_subtitle', 'ขั้นตอน: คำอธิบาย', 'textarea'),
+        F('standards_title', 'มาตรฐาน: หัวข้อ'), F('standards_subtitle', 'มาตรฐาน: คำอธิบาย', 'textarea'),
+        F('standards_fineprint', 'มาตรฐาน: หมายเหตุตัวเล็ก', 'textarea'),
+        F('faq_title', 'คำถามที่พบบ่อย: หัวข้อ'), F('faq_subtitle', 'คำถามที่พบบ่อย: คำอธิบาย'),
+        F('news_title', 'ข่าวสาร: หัวข้อ'), F('show_news', 'แสดงส่วนข่าวสาร (เมื่อมีข่าว)', 'checkbox'),
+        F('docs_title', 'เอกสาร: หัวข้อ'), F('show_docs', 'แสดงส่วนเอกสารดาวน์โหลด (เมื่อมีเอกสาร)', 'checkbox')]},
+    {'key': 'services', 'title': 'บริการ (การ์ด)', 'icon': 'fa-grip', 'kind': 'list', 'fields': [
+        ICON_FIELD, F('title', 'ชื่อบริการ'), F('desc', 'คำอธิบาย', 'textarea'),
+        F('link_text', 'ลิงก์ 1: ข้อความ'), F('link', 'ลิงก์ 1: ปลายทาง', help=LINK_HELP),
+        F('link2_text', 'ลิงก์ 2: ข้อความ (ถ้ามี)'), F('link2', 'ลิงก์ 2: ปลายทาง', help=LINK_HELP),
+        F('image', 'รูปภาพ (แนะนำ 800×520)', 'image'),
+        F('color1', 'สีไล่ระดับ 1', help=COLOR_HELP), F('color2', 'สีไล่ระดับ 2', help=COLOR_HELP)]},
+    {'key': 'partners', 'title': 'พาร์ทเนอร์ (แท็บ)', 'icon': 'fa-handshake', 'kind': 'list', 'fields': [
+        F('tab', 'ชื่อแท็บ'), F('heading', 'หัวข้อ (ขึ้นบรรทัดใหม่ได้)', 'textarea'), F('desc', 'คำอธิบาย', 'textarea'),
+        F('stat1_value', 'จุดเด่น 1: ตัวเลข/คำ'), F('stat1_label', 'จุดเด่น 1: คำอธิบาย'),
+        F('stat2_value', 'จุดเด่น 2: ตัวเลข/คำ'), F('stat2_label', 'จุดเด่น 2: คำอธิบาย'),
+        F('button_text', 'ข้อความปุ่ม'), F('button_link', 'ลิงก์ปุ่ม', help=LINK_HELP),
+        F('image', 'รูปภาพ (แนะนำ 900×700)', 'image'), F('image_alt', 'คำอธิบายรูป (สำหรับผู้พิการทางสายตา)'),
+        F('color1', 'สีไล่ระดับ 1', help=COLOR_HELP), F('color2', 'สีไล่ระดับ 2', help=COLOR_HELP)]},
+    {'key': 'steps', 'title': 'ขั้นตอนการใช้งาน', 'icon': 'fa-list-ol', 'kind': 'list', 'fields': [
+        F('title', 'หัวข้อ'), F('desc', 'คำอธิบาย', 'textarea')]},
+    {'key': 'standards', 'title': 'มาตรฐานข้อมูลสุขภาพ', 'icon': 'fa-certificate', 'kind': 'list', 'fields': [
+        F('title', 'ชื่อมาตรฐาน'), F('desc', 'คำอธิบายสั้น')]},
+    {'key': 'faq', 'title': 'คำถามที่พบบ่อย', 'icon': 'fa-circle-question', 'kind': 'list', 'fields': [
+        F('q', 'คำถาม'), F('a', 'คำตอบ', 'textarea', rows=4)]},
+    {'key': 'cta', 'title': 'แถบชวนสมัคร และคำเตือนฉุกเฉิน', 'icon': 'fa-flag', 'kind': 'object', 'fields': [
+        F('title', 'หัวข้อ'), F('subtitle', 'คำอธิบาย'),
+        F('primary_text', 'ปุ่มหลัก: ข้อความ'), F('primary_link', 'ปุ่มหลัก: ลิงก์', help=LINK_HELP),
+        F('secondary_text', 'ปุ่มรอง: ข้อความ'), F('secondary_link', 'ปุ่มรอง: ลิงก์', help=LINK_HELP),
+        F('emergency_title', 'คำเตือนฉุกเฉิน: หัวข้อ'), F('emergency_text', 'คำเตือนฉุกเฉิน: ข้อความ', 'textarea')]},
+    {'key': 'video', 'title': 'วิดีโอแนะนำ', 'icon': 'fa-film', 'kind': 'object', 'fields': [
+        F('enabled', 'แสดงส่วนวิดีโอ', 'checkbox'), F('title', 'หัวข้อ'), F('subtitle', 'คำอธิบาย', 'textarea'),
+        F('youtube_url', 'ลิงก์ YouTube (แนะนำ)', help='เช่น https://youtu.be/xxxxxxxxxxx ถ้าใส่ จะใช้แทนไฟล์วิดีโอ'),
+        F('video', 'หรืออัปโหลดไฟล์วิดีโอ (MP4/WebM ไม่เกิน 30 MB)', 'video'), F('poster', 'ภาพปกวิดีโอ', 'image')]},
+    {'key': 'news', 'title': 'ข่าวสารและประกาศ', 'icon': 'fa-newspaper', 'kind': 'list', 'fields': [
+        F('date', 'วันที่ (เช่น 15 ม.ค. 2568)'), F('title', 'หัวข้อข่าว'), F('body', 'เนื้อหา', 'textarea', rows=5),
+        F('image', 'รูปประกอบ', 'image'), F('link_text', 'ข้อความลิงก์อ่านต่อ'), F('link', 'ลิงก์อ่านต่อ')]},
+    {'key': 'documents', 'title': 'เอกสารดาวน์โหลด', 'icon': 'fa-file-arrow-down', 'kind': 'list', 'fields': [
+        F('title', 'ชื่อเอกสาร'), F('desc', 'คำอธิบายสั้น'), F('file', 'ไฟล์ (PDF, Word, Excel, PowerPoint)', 'file')]},
+    {'key': 'contact', 'title': 'ข้อมูลบริษัทและติดต่อ', 'icon': 'fa-address-book', 'kind': 'object', 'fields': [
+        F('company_name', 'ชื่อนิติบุคคลผู้ให้บริการ'), F('address', 'ที่อยู่สำนักงาน', 'textarea'),
+        F('phone', 'เบอร์โทร'), F('email', 'อีเมลติดต่อ'), F('line_id', 'LINE ID (เช่น @teleseven)'),
+        F('hours', 'เวลาทำการ'), F('dpo_email', 'อีเมลเจ้าหน้าที่คุ้มครองข้อมูล (DPO)')]},
+    {'key': 'social', 'title': 'โซเชียลมีเดีย', 'icon': 'fa-share-nodes', 'kind': 'object', 'fields': [
+        F('facebook', 'Facebook (ลิงก์เพจ)'), F('linkedin', 'LinkedIn (ลิงก์หน้าบริษัท)'),
+        F('line', 'LINE Official Account', help='ใส่ @ไอดี เช่น @teleseven หรือลิงก์ https://lin.ee/...'),
+        F('whatsapp', 'WhatsApp', help='ใส่เบอร์ เช่น 0812345678 หรือลิงก์ https://wa.me/...'),
+        F('x', 'X (Twitter)'), F('youtube', 'YouTube'), F('instagram', 'Instagram'), F('tiktok', 'TikTok'),
+        F('show_floating', 'แสดงปุ่มแชท LINE / WhatsApp ลอยที่มุมขวาล่าง', 'checkbox')]},
+    {'key': 'registration', 'title': 'ประเภทการลงทะเบียน', 'icon': 'fa-user-plus', 'kind': 'list', 'fields': [
+        F('code', 'รหัส (a-z, 0-9, _ ห้ามซ้ำ)', help='ใช้ในลิงก์ เช่น #register:clinic'),
+        F('label', 'ชื่อที่แสดง'), F('desc', 'คำอธิบายสั้น'), ICON_FIELD,
+        F('target', 'เมื่อเลือกแล้ว', 'select', options=[
+            ('patient', 'ผู้ป่วย: สมัครบัญชีและเข้าใช้ได้ทันที'),
+            ('partner', 'พาร์ทเนอร์: ส่งใบสมัครให้ทีมงานตรวจสอบ')]),
+        F('license_label', 'ชื่อช่องเลขใบอนุญาต (สำหรับพาร์ทเนอร์)'), F('enabled', 'เปิดให้เลือก', 'checkbox')]},
+    {'key': 'footer', 'title': 'ส่วนท้ายเว็บ', 'icon': 'fa-table-columns', 'kind': 'object', 'fields': [
+        F('about', 'ข้อความแนะนำสั้น', 'textarea'), F('copyright', 'ข้อความลิขสิทธิ์', help='{year} = ปีปัจจุบัน'),
+        F('emergency_note', 'ข้อความเตือนฉุกเฉินด้านล่างสุด')]},
+    {'key': 'legal', 'title': 'นโยบายและข้อกำหนด', 'icon': 'fa-scale-balanced', 'kind': 'object', 'fields': [
+        F('updated', 'ปรับปรุงล่าสุดเมื่อ (เช่น 1 ม.ค. 2568)'),
+        F('privacy_title', 'นโยบายความเป็นส่วนตัว: หัวข้อ'),
+        F('privacy_body', 'นโยบายความเป็นส่วนตัว: เนื้อหา', 'textarea', rows=18,
+          help='{company} {email} {dpo_email} จะถูกแทนด้วยข้อมูลจากเมนู "ข้อมูลบริษัทและติดต่อ" · ควรให้นักกฎหมายตรวจก่อนใช้จริง'),
+        F('terms_title', 'ข้อกำหนดการใช้บริการ: หัวข้อ'),
+        F('terms_body', 'ข้อกำหนดการใช้บริการ: เนื้อหา', 'textarea', rows=18)]},
+]
+SCHEMA_BY_KEY = {s['key']: s for s in SCHEMA}
+EXTRA_TABS = {'media': ('คลังสื่อ', 'fa-photo-film'), 'applications': ('ใบสมัครพาร์ทเนอร์', 'fa-inbox'),
+              'account': ('บัญชีและระบบ', 'fa-user-shield')}
 
-{% if c.partners %}
-<section class="sec" id="partners">
-  <div class="wrap">
-    <div class="sec-head"><h2>{{ c.sections.partners_title|nl2br }}</h2><p>{{ c.sections.partners_subtitle }}</p></div>
-    <div class="tabs" role="tablist">
-      {% for p in c.partners %}<button type="button" class="tab {{ 'active' if loop.first }}" data-tab="ptab{{ loop.index0 }}">{{ p.tab }}</button>{% endfor %}
-    </div>
-    {% for p in c.partners %}
-    <div class="tab-panel {{ 'active' if loop.first }}" id="ptab{{ loop.index0 }}">
-      <div class="split">
-        <div>
-          <h3>{{ p.heading|nl2br }}</h3>
-          <p>{{ p.desc }}</p>
-          <div class="stats">
-            {% if p.stat1_value %}<div><b>{{ p.stat1_value }}</b><small>{{ p.stat1_label }}</small></div>{% endif %}
-            {% if p.stat2_value %}<div><b>{{ p.stat2_value }}</b><small>{{ p.stat2_label }}</small></div>{% endif %}
-          </div>
-          {% if p.button_text %}<a class="btn btn-outline" href="{{ p.button_link|safe_href }}">{{ p.button_text }}</a>{% endif %}
-        </div>
-        <div class="split-img" style="{% if p.image %}background-image:url('{{ media_url(p.image) }}'){% else %}background:linear-gradient(135deg,{{ p.color1|css_color('#c4b5fd') }},{{ p.color2|css_color('#5b3fd6') }}){% endif %}"></div>
-      </div>
-    </div>
-    {% endfor %}
-  </div>
-</section>
-{% endif %}
+SOCIALS = [('facebook', 'fa-facebook-f', 'Facebook'), ('linkedin', 'fa-linkedin-in', 'LinkedIn'),
+           ('line', 'fa-line', 'LINE'), ('whatsapp', 'fa-whatsapp', 'WhatsApp'), ('x', 'fa-x-twitter', 'X'),
+           ('youtube', 'fa-youtube', 'YouTube'), ('instagram', 'fa-instagram', 'Instagram'),
+           ('tiktok', 'fa-tiktok', 'TikTok')]
 
-<section class="sec sec-soft" id="how">
-  <div class="wrap">
-    <div class="sec-head"><h2>{{ c.sections.steps_title }}</h2><p>{{ c.sections.steps_subtitle }}</p></div>
-    <div class="steps">
-      {% for s in c.steps %}<div class="step"><div class="step-no">{{ loop.index }}</div><h3>{{ s.title }}</h3><p>{{ s.desc }}</p></div>{% endfor %}
-    </div>
-  </div>
-</section>
+# =============================================================================
+# 7. จัดการเนื้อหาและไฟล์
+# =============================================================================
+def deep_merge(base, saved):
+    result = copy.deepcopy(base)
+    if not isinstance(saved, dict):
+        return result
+    for k, v in saved.items():
+        if isinstance(result.get(k), dict) and isinstance(v, dict):
+            result[k] = deep_merge(result[k], v)
+        else:
+            result[k] = v
+    return result
 
-{% set yid = c.video.youtube_url|youtube_id %}
-{% if c.video.enabled and (yid or c.video.video) %}
-<section class="sec" id="video">
-  <div class="wrap">
-    <div class="sec-head"><h2>{{ c.video.title }}</h2>{% if c.video.subtitle %}<p>{{ c.video.subtitle }}</p>{% endif %}</div>
-    <div class="video-box">
-      {% if yid %}
-      <iframe src="https://www.youtube-nocookie.com/embed/{{ yid }}" title="{{ c.video.title }}" loading="lazy" allowfullscreen allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"></iframe>
-      {% else %}
-      <video controls preload="metadata" playsinline {% if c.video.poster %}poster="{{ media_url(c.video.poster) }}"{% endif %}><source src="{{ media_url(c.video.video) }}"></video>
-      {% endif %}
-    </div>
-  </div>
-</section>
-{% endif %}
+def get_content() -> dict:
+    saved = {}
+    try:
+        with engine.connect() as c:
+            row = c.execute(select(site_settings.c.value).where(site_settings.c.key == 'content')).first()
+        if row and row[0]:
+            saved = json.loads(row[0])
+    except (SQLAlchemyError, ValueError):
+        saved = {}
+    return deep_merge(DEFAULT_CONTENT, saved)
 
-{% if c.sections.show_news and c.news %}
-<section class="sec sec-soft" id="news">
-  <div class="wrap">
-    <div class="sec-head"><h2>{{ c.sections.news_title }}</h2></div>
-    <div class="news">
-      {% for n in c.news %}
-      <article class="card">
-        {% if n.image %}<div class="news-img" style="background-image:url('{{ media_url(n.image) }}')"></div>{% endif %}
-        <div class="card-body" style="padding-top:18px">
-          {% if n.date %}<div class="news-date">{{ n.date }}</div>{% endif %}
-          <h3>{{ n.title }}</h3><p>{{ n.body|nl2br }}</p>
-          {% if n.link %}<a class="more" href="{{ n.link|safe_href }}" target="_blank" rel="noopener">{{ n.link_text or 'อ่านต่อ' }} →</a>{% endif %}
-        </div>
-      </article>
-      {% endfor %}
-    </div>
-  </div>
-</section>
-{% endif %}
+def save_content(content: dict, actor_name: str) -> None:
+    payload = json.dumps(content, ensure_ascii=False)
+    with engine.begin() as c:
+        res = c.execute(site_settings.update().where(site_settings.c.key == 'content')
+                        .values(value=payload, updated_at=utcnow(), updated_by=actor_name))
+        if res.rowcount == 0:
+            c.execute(site_settings.insert().values(key='content', value=payload, updated_at=utcnow(),
+                                                    updated_by=actor_name))
 
-{% if c.sections.show_docs and c.documents %}
-<section class="sec" id="documents">
-  <div class="wrap">
-    <div class="sec-head"><h2>{{ c.sections.docs_title }}</h2></div>
-    <div class="docs">
-      {% for d in c.documents if d.file %}
-      <div class="doc"><i class="fa-solid fa-file-lines"></i><div><b>{{ d.title }}</b>{% if d.desc %}<small>{{ d.desc }}</small>{% endif %}</div>
-        <a class="btn btn-outline btn-sm" href="{{ media_url(d.file) }}"><i class="fa-solid fa-download"></i> ดาวน์โหลด</a></div>
-      {% endfor %}
-    </div>
-  </div>
-</section>
-{% endif %}
+def _bad_signature(ext: str, data: bytes) -> bool:
+    if ext == '.png':
+        return not data.startswith(b'\x89PNG')
+    if ext in ('.jpg', '.jpeg'):
+        return not data.startswith(b'\xff\xd8\xff')
+    if ext == '.gif':
+        return not data.startswith(b'GIF8')
+    if ext == '.webp':
+        return not (data[:4] == b'RIFF' and data[8:12] == b'WEBP')
+    if ext == '.pdf':
+        return not data.startswith(b'%PDF')
+    return False
 
-<footer class="footer" id="contact">
-  <div class="wrap foot-grid">
-    <div>
-      <a class="brand" href="#top">{% if c.general.logo %}<img src="{{ media_url(c.general.logo) }}" alt="{{ c.general.site_name }}">{% else %}<span class="brand-name">{{ c.general.logo_text }}</span><span class="brand-sub">{{ c.general.logo_sub }}</span>{% endif %}</a>
-      <p>{{ c.footer.about }}</p>
-      {% if socials %}<div class="socials">{% for s in socials %}<a class="soc soc-{{ s.key }}" href="{{ s.url }}" target="_blank" rel="noopener" aria-label="{{ s.label }}" title="{{ s.label }}"><i class="fa-brands {{ s.icon }}"></i></a>{% endfor %}</div>{% endif %}
-    </div>
-    <div>
-      <h4>บริการ</h4>
-      <ul>{% for n in c.nav %}<li><a href="{{ n.href|safe_href }}">{{ n.label }}</a></li>{% endfor %}<li><a href="#how">ขั้นตอนการใช้งาน</a></li></ul>
-    </div>
-    <div>
-      <h4>ติดต่อเรา</h4>
-      <ul class="contact-list">
-        {% if c.contact.phone %}<li><i class="fa-solid fa-phone"></i><a href="tel:{{ c.contact.phone|replace(' ', '')|replace('-', '') }}">{{ c.contact.phone }}</a></li>{% endif %}
-        {% if c.contact.email %}<li><i class="fa-solid fa-envelope"></i><a href="mailto:{{ c.contact.email }}">{{ c.contact.email }}</a></li>{% endif %}
-        {% if c.contact.line_id %}<li><i class="fa-brands fa-line"></i><span>LINE: {{ c.contact.line_id }}</span></li>{% endif %}
-        {% if c.contact.address %}<li><i class="fa-solid fa-location-dot"></i><span>{{ c.contact.address|nl2br }}</span></li>{% endif %}
-        {% if c.contact.hours %}<li><i class="fa-regular fa-clock"></i><span>{{ c.contact.hours }}</span></li>{% endif %}
-      </ul>
-    </div>
-    <div>
-      <h4>เข้าใช้งาน</h4>
-      <ul>
-        <li><a href="#login">เข้าสู่ระบบ</a></li>
-        <li><a href="#register">ลงทะเบียน</a></li>
-        <li><a href="#register:clinic">สมัครเป็นพาร์ทเนอร์</a></li>
-      </ul>
-    </div>
-  </div>
-  <div class="wrap foot-bottom">
-    <span>{{ (c.footer.copyright or '')|replace('{year}', year|string) }}{% if c.footer.emergency_note %} · {{ c.footer.emergency_note }}{% endif %}</span>
-    <span>{% if c.footer.privacy_url %}<a href="{{ c.footer.privacy_url|safe_href }}">นโยบายความเป็นส่วนตัว</a>{% endif %}{% if c.footer.terms_url %}<a href="{{ c.footer.terms_url|safe_href }}">ข้อกำหนดการใช้งาน</a>{% endif %}</span>
-  </div>
-</footer>
+def store_media(fs, kind: str | None = None, private: bool = False,
+                actor_name: str = '') -> tuple[str | None, str | None]:
+    name = os.path.basename(fs.filename or 'file')[:200]
+    ext = os.path.splitext(name)[1].lower()
+    if private:
+        k = 'private'
+        if ext not in PRIVATE_EXTS:
+            return None, 'รองรับเฉพาะไฟล์ PDF, JPG และ PNG'
+    else:
+        k = next((kk for kk, exts in EXTS.items() if ext in exts), None)
+        if k is None:
+            return None, f'ไม่รองรับไฟล์ {ext or "ที่ไม่มีนามสกุล"}'
+        if kind and k != kind:
+            return None, f'ช่องนี้ต้องเป็นไฟล์ประเภท{KIND_LABEL[kind]}'
+    data = fs.read(LIMITS[k] + 1)
+    if not data:
+        return None, 'ไฟล์ว่างเปล่า'
+    if len(data) > LIMITS[k]:
+        return None, f'ไฟล์ใหญ่เกิน {LIMITS[k] // MB} MB'
+    if _bad_signature(ext, data):
+        return None, 'เนื้อไฟล์ไม่ตรงกับนามสกุลไฟล์'
+    mime = MIME.get(ext) or mimetypes.guess_type(name)[0] or 'application/octet-stream'
+    mid = new_id()
+    with engine.begin() as c:
+        c.execute(site_media.insert().values(id=mid, kind=k, filename=name, mime=mime, size=len(data),
+                                             title=os.path.splitext(name)[0][:255], data=data,
+                                             created_at=utcnow(), created_by=actor_name[:64]))
+    return mid, None
 
-{% if c.social.show_floating %}
-<div class="float">{% for s in socials if s.key in ('line', 'whatsapp') %}<a class="fab fab-{{ s.key }}" href="{{ s.url }}" target="_blank" rel="noopener" aria-label="แชทผ่าน {{ s.label }}" title="แชทผ่าน {{ s.label }}"><i class="fa-brands {{ s.icon }}"></i></a>{% endfor %}</div>
-{% endif %}
+def media_list() -> list[dict]:
+    with engine.connect() as c:
+        rows = c.execute(select(site_media.c.id, site_media.c.kind, site_media.c.filename, site_media.c.mime,
+                                site_media.c.size, site_media.c.title, site_media.c.created_at)
+                         .where(site_media.c.kind != 'private').order_by(site_media.c.created_at.desc())).all()
+    return [dict(r._mapping) for r in rows]
 
-<!-- ===== หน้าต่างเข้าสู่ระบบ ===== -->
-<div class="modal" id="m-login" aria-hidden="true">
-  <div class="modal-card sm">
-    <button class="x" type="button" data-close aria-label="ปิด">&times;</button>
-    <h3>เข้าสู่ระบบ</h3>
-    <p class="muted">ผู้ป่วย แพทย์ คลินิก และร้านยา ใช้บัญชีเดียวกัน</p>
-    <form class="form" id="f-login" novalidate>
-      <label>User<input name="username" type="text" inputmode="email" autocomplete="username" placeholder="อีเมลที่ใช้ลงทะเบียน" required></label>
-      <label>Password<input name="password" type="password" autocomplete="current-password" placeholder="รหัสผ่าน" required></label>
-      <div class="form-msg" hidden></div>
-      <button class="btn btn-primary btn-block" type="submit">Login</button>
-    </form>
-    <div class="divider">ยังไม่มีบัญชี?</div>
-    <button type="button" class="btn btn-outline btn-block" data-open="m-choose">ลงทะเบียน</button>
-  </div>
-</div>
+def _kind_for(ftype: str) -> str | None:
+    return {'image': 'image', 'video': 'video', 'file': 'doc'}.get(ftype)
 
-<!-- ===== เลือกประเภทการลงทะเบียน ===== -->
-<div class="modal" id="m-choose" aria-hidden="true">
-  <div class="modal-card">
-    <button class="x" type="button" data-close aria-label="ปิด">&times;</button>
-    <h3>ลงทะเบียน</h3>
-    <p class="muted">เลือกประเภทผู้ใช้งานที่ตรงกับคุณ</p>
-    <div class="choose">
-      {% for r in reg_types %}
-      <button type="button" class="drop-item" data-reg="{{ r.code }}"><i class="fa-solid {{ r.icon or 'fa-user' }}"></i><span><b>{{ r.label }}</b><small>{{ r.desc }}</small></span></button>
-      {% endfor %}
-    </div>
-  </div>
-</div>
+def parse_field(f: dict, form, files, name: str, errors: list, actor_name: str):
+    t = f.get('type', 'text')
+    if t == 'checkbox':
+        return name in form
+    if t in ('image', 'video', 'file'):
+        up = files.get('upload__' + name)
+        if up and up.filename:
+            mid, err = store_media(up, kind=_kind_for(t), actor_name=actor_name)
+            if err:
+                errors.append(f'{f["label"]}: {err}')
+                return (form.get(name) or '').strip()
+            return mid
+        return (form.get(name) or '').strip()
+    if t == 'select':
+        value = form.get(name) or ''
+        allowed = [v for v, _ in f.get('options', [])]
+        return value if value in allowed else (allowed[0] if allowed else '')
+    return (form.get(name) or '').strip()[:20000]
 
-<!-- ===== สมัครผู้ป่วย ===== -->
-<div class="modal" id="m-patient" aria-hidden="true">
-  <div class="modal-card sm">
-    <button class="x" type="button" data-close aria-label="ปิด">&times;</button>
-    <h3>สมัครสมาชิกผู้ป่วย</h3>
-    <p class="muted">ลงทะเบียนครั้งเดียว ใช้ได้กับทุกแพทย์และคลินิกในเครือข่าย</p>
-    <form class="form" id="f-patient" novalidate>
-      <label>ชื่อ-นามสกุล<input name="full_name" maxlength="200" autocomplete="name" required></label>
-      <label>อีเมล (ใช้เป็นชื่อผู้ใช้)<input name="email" type="email" maxlength="200" autocomplete="email" required></label>
-      <div class="grid2">
-        <label>รหัสผ่าน<input name="password" type="password" minlength="8" autocomplete="new-password" required></label>
-        <label>ยืนยันรหัสผ่าน<input name="password2" type="password" minlength="8" autocomplete="new-password" required></label>
-      </div>
-      <label class="check"><input type="checkbox" name="consent"> <span>ข้าพเจ้ายอมรับข้อกำหนดการใช้งาน และยินยอมให้เก็บและใช้ข้อมูลสุขภาพเพื่อการรักษาพยาบาลตาม{% if c.footer.privacy_url %}<a href="{{ c.footer.privacy_url|safe_href }}" target="_blank" rel="noopener">นโยบายความเป็นส่วนตัว</a>{% else %}นโยบายความเป็นส่วนตัว{% endif %} (PDPA)</span></label>
-      <div class="form-msg" hidden></div>
-      <button class="btn btn-primary btn-block" type="submit">สมัครสมาชิก</button>
-    </form>
-    <div class="divider">มีบัญชีแล้ว?</div>
-    <button type="button" class="btn btn-outline btn-block" data-open="m-login">เข้าสู่ระบบ</button>
-  </div>
-</div>
+def parse_section(sec: dict, form, files, actor_name: str):
+    errors: list[str] = []
+    if sec['kind'] == 'object':
+        return {f['key']: parse_field(f, form, files, f['key'], errors, actor_name) for f in sec['fields']}, errors
+    try:
+        count = int(form.get('_count') or 0)
+    except ValueError:
+        count = 0
+    rows = []
+    for i in range(count):
+        if form.get(f'_delete__{i}'):
+            continue
+        item = {f['key']: parse_field(f, form, files, f'{f["key"]}__{i}', errors, actor_name) for f in sec['fields']}
+        try:
+            order = float(form.get(f'_order__{i}') or i + 1)
+        except ValueError:
+            order = i + 1
+        rows.append((order, i, item))
+    rows.sort(key=lambda r: (r[0], r[1]))
+    items = [r[2] for r in rows]
+    if form.get('_add'):
+        items.append({f['key']: (True if f.get('type') == 'checkbox' else
+                                 (f['options'][0][0] if f.get('type') == 'select' else ''))
+                      for f in sec['fields']})
+    if sec['key'] == 'registration':
+        seen = set()
+        for it in items:
+            it['code'] = re.sub(r'[^a-z0-9_]', '', (it.get('code') or '').lower())
+            if not it['code']:
+                it['code'] = 'type_' + secrets.token_hex(2)
+            if it['code'] in seen:
+                errors.append(f'รหัส "{it["code"]}" ซ้ำกัน กรุณาแก้ให้ไม่ซ้ำ')
+            seen.add(it['code'])
+    return items, errors
 
-<!-- ===== ใบสมัครพาร์ทเนอร์ ===== -->
-<div class="modal" id="m-partner" aria-hidden="true">
-  <div class="modal-card">
-    <button class="x" type="button" data-close aria-label="ปิด">&times;</button>
-    <h3 id="partnerTitle">สมัครเป็นพาร์ทเนอร์</h3>
-    <p class="muted" id="partnerDesc"></p>
-    <form class="form" id="f-partner" novalidate>
-      <input type="hidden" name="reg_type">
-      <label>ชื่อหน่วยงาน / คลินิก / ร้าน / ชื่อแพทย์<input name="org_name" maxlength="255" required></label>
-      <div class="grid2">
-        <label>ชื่อผู้ติดต่อ<input name="contact_name" maxlength="255" required></label>
-        <label>เบอร์โทร<input name="phone" type="tel" maxlength="20" required></label>
-      </div>
-      <div class="grid2">
-        <label>อีเมล<input name="email" type="email" maxlength="255" required></label>
-        <label>จังหวัด<input name="province" maxlength="128"></label>
-      </div>
-      <label><span id="licenseLabel">เลขที่ใบอนุญาต / ทะเบียน</span><input name="license_no" maxlength="128"></label>
-      <label>รายละเอียดเพิ่มเติม<textarea name="message" rows="3" maxlength="3000" placeholder="เช่น จำนวนแพทย์ พื้นที่ให้บริการ เวลาที่สะดวกให้ติดต่อกลับ"></textarea></label>
-      <label>แนบเอกสาร (PDF / JPG / PNG ไม่เกิน 10 MB)<input name="document" type="file" accept=".pdf,.jpg,.jpeg,.png"></label>
-      <label class="check"><input type="checkbox" name="consent"> <span>ยินยอมให้เก็บและใช้ข้อมูลนี้เพื่อติดต่อกลับและตรวจสอบคุณสมบัติตาม{% if c.footer.privacy_url %}<a href="{{ c.footer.privacy_url|safe_href }}" target="_blank" rel="noopener">นโยบายความเป็นส่วนตัว</a>{% else %}นโยบายความเป็นส่วนตัว{% endif %}</span></label>
-      <div class="form-msg" hidden></div>
-      <button class="btn btn-primary btn-block" type="submit">ส่งใบสมัคร</button>
-    </form>
-  </div>
-</div>
+# =============================================================================
+# 8. ตัวช่วยแสดงผล
+# =============================================================================
+def media_url(mid: str | None) -> str:
+    return f'/media/{mid}' if mid else ''
 
-<!-- ===== กล่องแจ้งเตือน ===== -->
-<div class="modal" id="m-alert" aria-hidden="true">
-  <div class="modal-card sm alert-body">
-    <button class="x" type="button" data-close aria-label="ปิด">&times;</button>
-    <div class="alert-ico" id="alertIco"><i class="fa-solid fa-user-plus"></i></div>
-    <h3 id="alertTitle"></h3>
-    <p class="muted" id="alertText"></p>
-    <div class="alert-actions">
-      <button type="button" class="btn btn-primary" id="alertReg" data-open="m-choose">ลงทะเบียน</button>
-      <button type="button" class="btn btn-outline" data-close>ปิด</button>
-    </div>
-  </div>
-</div>
+def safe_href(url: str | None) -> str:
+    u = (url or '').strip()
+    if not u:
+        return '#'
+    low = u.lower()
+    if low.startswith(('http://', 'https://', 'mailto:', 'tel:', '#')) or (low.startswith('/') and not low.startswith('//')):
+        return u
+    if '.' in u and ' ' not in u and ':' not in u:
+        return 'https://' + u
+    return '#'
 
-<script>
-(function () {
-  const CSRF = document.querySelector('meta[name="csrf-token"]').content;
-  const REG = {{ reg_types|tojson }};
-  const $ = (s) => document.querySelector(s);
-  const drop = $('#regDrop'), nav = $('#nav');
+def css_color(value: str | None, default: str = '#CFC6FF') -> str:
+    v = (value or '').strip()
+    return v if re.fullmatch(r'#[0-9a-fA-F]{3,8}', v) else default
 
-  function openModal(id) {
-    document.querySelectorAll('.modal.show').forEach(m => m.classList.remove('show'));
-    const m = document.getElementById(id);
-    if (!m) return;
-    m.classList.add('show');
-    document.body.classList.add('noscroll');
-    const first = m.querySelector('input:not([type=hidden]):not([type=checkbox]):not([type=file])');
-    if (first) setTimeout(() => first.focus(), 60);
-  }
-  function closeAll() {
-    document.querySelectorAll('.modal.show').forEach(m => m.classList.remove('show'));
-    document.body.classList.remove('noscroll');
-  }
-  function msg(form, text, ok) {
-    const el = form.querySelector('.form-msg');
-    el.textContent = text || '';
-    el.className = 'form-msg ' + (ok ? 'ok' : 'err');
-    el.hidden = !text;
-  }
-  function alertBox(title, text, showRegister, success) {
-    $('#alertTitle').textContent = title;
-    $('#alertText').textContent = text;
-    $('#alertReg').hidden = !showRegister;
-    $('#alertIco').className = 'alert-ico' + (success ? ' ok' : '');
-    $('#alertIco').innerHTML = success ? '<i class="fa-solid fa-check"></i>' : '<i class="fa-solid fa-user-plus"></i>';
-    openModal('m-alert');
-  }
-  function selectReg(code) {
-    drop.classList.remove('open');
-    const r = REG.find(x => x.code === code);
-    if (!r) { openModal('m-choose'); return; }
-    if (r.target === 'patient') { msg($('#f-patient'), ''); openModal('m-patient'); return; }
-    const f = $('#f-partner');
-    f.reset();
-    f.elements.reg_type.value = r.code;
-    $('#partnerTitle').textContent = 'สมัคร: ' + r.label;
-    $('#partnerDesc').textContent = (r.desc ? r.desc + ' · ' : '') + 'ทีมงานจะตรวจสอบข้อมูลและติดต่อกลับภายใน 2 วันทำการ';
-    $('#licenseLabel').textContent = r.license_label || 'เลขที่ใบอนุญาต / ทะเบียน';
-    msg(f, '');
-    openModal('m-partner');
-  }
-  async function send(url, body, isForm) {
-    const opts = { method: 'POST', headers: { 'X-CSRF-Token': CSRF }, body: isForm ? body : JSON.stringify(body) };
-    if (!isForm) opts.headers['Content-Type'] = 'application/json';
-    try {
-      const res = await fetch(url, opts);
-      return await res.json();
-    } catch (e) {
-      return { ok: false, message: 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาลองใหม่อีกครั้ง' };
-    }
-  }
+def youtube_id(url: str | None) -> str:
+    m = re.search(r'(?:youtu\.be/|v=|/embed/|/shorts/|/live/)([A-Za-z0-9_-]{11})', url or '')
+    return m.group(1) if m else ''
 
-  document.addEventListener('click', (e) => {
-    if (!e.target.closest('#regDrop')) drop.classList.remove('open');
-    const a = e.target.closest('a[href^="#"]');
-    if (a) {
-      const h = a.getAttribute('href');
-      nav.classList.remove('open');
-      if (h === '#login') { e.preventDefault(); openModal('m-login'); return; }
-      if (h === '#register') { e.preventDefault(); openModal('m-choose'); return; }
-      if (h.indexOf('#register:') === 0) { e.preventDefault(); selectReg(h.slice(10)); return; }
-      return;
-    }
-    const reg = e.target.closest('[data-reg]');
-    if (reg) { e.preventDefault(); selectReg(reg.dataset.reg); return; }
-    const op = e.target.closest('[data-open]');
-    if (op) { e.preventDefault(); openModal(op.dataset.open); return; }
-    if (e.target.closest('[data-close]') || e.target.classList.contains('modal')) { closeAll(); return; }
-    if (e.target.closest('[data-toggle-drop]')) { drop.classList.toggle('open'); return; }
-    if (e.target.closest('[data-toggle-menu]')) { nav.classList.toggle('open'); return; }
-    const tab = e.target.closest('[data-tab]');
-    if (tab) {
-      document.querySelectorAll('[data-tab]').forEach(t => t.classList.toggle('active', t === tab));
-      document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === tab.dataset.tab));
-    }
-  });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeAll(); drop.classList.remove('open'); } });
+def nl2br(value) -> Markup:
+    return Markup('<br>').join(escape(line) for line in str(value or '').split('\n'))
 
-  $('#f-login').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const f = e.target, b = f.querySelector('button[type=submit]');
-    if (!f.username.value.trim() || !f.password.value) { msg(f, 'กรุณากรอก User และ Password'); return; }
-    b.disabled = true; msg(f, 'กำลังตรวจสอบ...', true);
-    const r = await send('/api/login', { username: f.username.value, password: f.password.value });
-    if (r.ok) { msg(f, 'เข้าสู่ระบบสำเร็จ กำลังพาไปยังระบบ...', true); location.href = r.redirect; return; }
-    b.disabled = false;
-    if (r.code === 'NOT_REGISTERED') { msg(f, ''); alertBox('ยังไม่ได้ลงทะเบียน', r.message, true, false); return; }
-    msg(f, r.message || 'เข้าสู่ระบบไม่สำเร็จ');
-  });
+def th_time(dt) -> str:
+    if not dt:
+        return '-'
+    if isinstance(dt, str):
+        return dt
+    return dt.replace(tzinfo=timezone.utc).astimezone(TZ_TH).strftime('%d/%m/%Y %H:%M')
 
-  $('#f-patient').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const f = e.target, b = f.querySelector('button[type=submit]');
-    if (f.password.value !== f.password2.value) { msg(f, 'รหัสผ่านทั้งสองช่องไม่ตรงกัน'); return; }
-    b.disabled = true; msg(f, 'กำลังสมัครสมาชิก...', true);
-    const r = await send('/api/register/patient', {
-      full_name: f.full_name.value, email: f.email.value, password: f.password.value, consent: f.consent.checked });
-    b.disabled = false;
-    if (r.ok && r.redirect) { msg(f, r.message, true); location.href = r.redirect; return; }
-    if (r.ok) { f.reset(); alertBox('สมัครสมาชิกสำเร็จ', r.message, false, true); return; }
-    msg(f, r.message || 'สมัครไม่สำเร็จ');
-  });
+def social_links(social: dict) -> list[dict]:
+    out = []
+    for key, icon, label in SOCIALS:
+        v = (social.get(key) or '').strip()
+        if not v:
+            continue
+        if v.lower().startswith(('http://', 'https://')):
+            url = v
+        elif key == 'whatsapp':
+            digits = re.sub(r'\D', '', v)
+            if digits.startswith('0'):
+                digits = '66' + digits[1:]
+            url = 'https://wa.me/' + digits if digits else ''
+        elif key == 'line':
+            url = ('https://line.me/R/ti/p/' + quote(v)) if v.startswith('@') else 'https://line.me/ti/p/~' + quote(v)
+        else:
+            url = safe_href(v)
+        if url and url != '#':
+            out.append({'key': key, 'icon': icon, 'label': label, 'url': url})
+    return out
 
-  $('#f-partner').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const f = e.target, b = f.querySelector('button[type=submit]');
-    b.disabled = true; msg(f, 'กำลังส่งใบสมัคร...', true);
-    const r = await send('/api/register/partner', new FormData(f), true);
-    b.disabled = false;
-    if (r.ok) { f.reset(); alertBox('ส่งใบสมัครเรียบร้อย', r.message, false, true); return; }
-    msg(f, r.message || 'ส่งใบสมัครไม่สำเร็จ');
-  });
+def fill_placeholders(body: str, contact: dict) -> str:
+    return ((body or '')
+            .replace('{company}', contact.get('company_name') or 'ผู้ให้บริการแพลตฟอร์ม Teleseven')
+            .replace('{email}', contact.get('email') or '-')
+            .replace('{dpo_email}', contact.get('dpo_email') or contact.get('email') or '-'))
 
-  if (location.hash === '#login') openModal('m-login');
-  else if (location.hash === '#register') openModal('m-choose');
-})();
-</script>
-</body>
-</html>
+def csrf_token() -> str:
+    if '_csrf' not in session:
+        session['_csrf'] = secrets.token_urlsafe(32)
+    return session['_csrf']
+
+app.jinja_env.globals.update(csrf_token=csrf_token, media_url=media_url, KIND_LABEL=KIND_LABEL,
+                             APP_STATUS=APP_STATUS, EXTRA_TABS=EXTRA_TABS)
+app.jinja_env.filters.update(safe_href=safe_href, css_color=css_color, youtube_id=youtube_id, nl2br=nl2br,
+                             th_time=th_time, svg_icon=svg_icon)
+
+# =============================================================================
+# 9. ความปลอดภัย
+# =============================================================================
+_HITS: dict[tuple, list] = {}
+
+def rate_limited(bucket: str, limit: int, window: int) -> bool:
+    key = (bucket, request.remote_addr or '-')
+    now = time.time()
+    hits = [t for t in _HITS.get(key, []) if now - t < window]
+    hits.append(now)
+    _HITS[key] = hits
+    return len(hits) > limit
+
+@app.before_request
+def _csrf_protect():
+    if request.method != 'POST':
+        return None
+    token = request.headers.get('X-CSRF-Token') or request.form.get('_csrf') or ''
+    expected = session.get('_csrf') or ''
+    if not expected or not hmac.compare_digest(token, expected):
+        if request.path.startswith('/api/'):
+            return jsonify(ok=False, message='เซสชันหมดอายุ กรุณารีเฟรชหน้าเว็บแล้วลองใหม่'), 400
+        flash('เซสชันหมดอายุ กรุณาลองใหม่อีกครั้ง', 'error')
+        return redirect('/admin')
+    return None
+
+@app.after_request
+def _security_headers(resp):
+    resp.headers.setdefault('X-Frame-Options', 'DENY')
+    resp.headers.setdefault('X-Content-Type-Options', 'nosniff')
+    resp.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
+    return resp
+
+@app.errorhandler(413)
+def _too_large(_e):
+    if request.path.startswith('/api/'):
+        return jsonify(ok=False, message='ไฟล์ใหญ่เกินกำหนด (สูงสุด 10 MB)'), 413
+    flash(f'ไฟล์ใหญ่เกินกำหนด (วิดีโอสูงสุด {LIMITS["video"] // MB} MB)', 'error')
+    return redirect('/admin?tab=media')
+
+def admin_required(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        if not session.get('admin_id'):
+            return redirect('/admin')
+        return fn(*args, **kwargs)
+    return wrapper
+
+def actor() -> str:
+    return session.get('admin_user', '')
+
+# =============================================================================
+# 10. หน้าเว็บสาธารณะ
+# =============================================================================
+@app.get('/')
+def landing():
+    c = get_content()
+    reg_types = [r for r in c.get('registration', []) if r.get('enabled')]
+    return render_template('landing.html', c=c, reg_types=reg_types, socials=social_links(c.get('social', {})),
+                           app_url=APP_URL, year=datetime.now(TZ_TH).year)
+
+def _legal(kind: str):
+    c = get_content()
+    lg = c.get('legal', {})
+    return render_template('legal.html', c=c, title=lg.get(f'{kind}_title', ''),
+                           body=fill_placeholders(lg.get(f'{kind}_body', ''), c.get('contact', {})),
+                           updated=lg.get('updated', ''), year=datetime.now(TZ_TH).year)
+
+@app.get('/privacy')
+def privacy():
+    return _legal('privacy')
+
+@app.get('/terms')
+def terms():
+    return _legal('terms')
+
+@app.get('/privacy.html')
+def privacy_old():
+    return redirect('/privacy', 301)
+
+@app.get('/terms.html')
+def terms_old():
+    return redirect('/terms', 301)
+
+@app.get('/index.html')
+def index_old():
+    return redirect('/', 301)
+
+@app.get('/login')
+def login_shortcut():
+    return redirect('/#login')
+
+@app.get('/register')
+def register_shortcut():
+    return redirect('/#register')
+
+@app.get('/healthz')
+def healthz():
+    return 'ok'
+
+@app.get('/media/<mid>')
+def media(mid: str):
+    with engine.connect() as c:
+        row = c.execute(select(site_media).where(site_media.c.id == mid)).first()
+    if row is None or (row.kind == 'private' and not session.get('admin_id')):
+        abort(404)
+    data = bytes(row.data or b'')
+    size = len(data)
+    headers = {'Accept-Ranges': 'bytes', 'X-Content-Type-Options': 'nosniff',
+               'Cache-Control': 'private, no-store' if row.kind == 'private' else 'public, max-age=86400'}
+    if row.kind in ('doc', 'private'):
+        headers['Content-Disposition'] = "attachment; filename*=UTF-8''" + quote(row.filename or 'file')
+    rng = request.headers.get('Range', '')
+    if rng.startswith('bytes=') and size:
+        start_s, _, end_s = rng[6:].split(',')[0].partition('-')
+        try:
+            start = int(start_s) if start_s else max(size - int(end_s), 0)
+            end = int(end_s) if (end_s and start_s) else size - 1
+        except ValueError:
+            start, end = 0, size - 1
+        end = min(end, size - 1)
+        if start > end:
+            return Response(status=416, headers={'Content-Range': f'bytes */{size}'})
+        headers['Content-Range'] = f'bytes {start}-{end}/{size}'
+        return Response(data[start:end + 1], 206, mimetype=row.mime, headers=headers)
+    return Response(data, mimetype=row.mime, headers=headers)
+
+EMAIL_RE = re.compile(r'[^@\s]+@[^@\s]+\.[^@\s]+')
+
+def valid_email(value: str) -> bool:
+    return bool(EMAIL_RE.fullmatch(value or ''))
+
+@app.post('/api/login')
+def api_login():
+    if rate_limited('login', 10, 300):
+        return jsonify(ok=False, message='พยายามเข้าสู่ระบบบ่อยเกินไป กรุณารอ 5 นาที'), 429
+    data = request.get_json(silent=True) or {}
+    email = (data.get('username') or '').strip().lower()
+    password = data.get('password') or ''
+    if not email or not password:
+        return jsonify(ok=False, message='กรุณากรอก User และ Password')
+    try:
+        with engine.connect() as c:
+            row = c.execute(text('SELECT id, password_hash, status FROM users WHERE lower(email) = :e'),
+                            {'e': email}).first()
+    except SQLAlchemyError:
+        return jsonify(ok=False, message='ระบบสมาชิกยังไม่พร้อมใช้งาน กรุณาลองใหม่ภายหลัง'), 503
+    if row is None:
+        return jsonify(ok=False, code='NOT_REGISTERED',
+                       message='ไม่พบบัญชีนี้ในระบบ กรุณาลงทะเบียนก่อนเข้าใช้งาน')
+    if row.status != 'ACTIVE':
+        return jsonify(ok=False, message='บัญชีนี้ถูกระงับการใช้งาน กรุณาติดต่อเจ้าหน้าที่')
+    if not verify_password(password, row.password_hash):
+        return jsonify(ok=False, code='WRONG_PASSWORD', message='รหัสผ่านไม่ถูกต้อง')
+    if not SSO_SECRET:
+        return jsonify(ok=False, message='ระบบยังไม่ได้ตั้งค่า SSO_SECRET กรุณาติดต่อผู้ดูแลระบบ'), 503
+    return jsonify(ok=True, redirect=f'{APP_URL}/portal?sso={make_sso_token(row.id)}')
+
+@app.post('/api/register/patient')
+def api_register_patient():
+    if rate_limited('register', 6, 600):
+        return jsonify(ok=False, message='สมัครบ่อยเกินไป กรุณารอสักครู่'), 429
+    d = request.get_json(silent=True) or {}
+    name = (d.get('full_name') or '').strip()[:200]
+    email = (d.get('email') or '').strip().lower()[:200]
+    password = d.get('password') or ''
+    if len(name) < 2:
+        return jsonify(ok=False, message='กรุณากรอกชื่อ-นามสกุล')
+    if not valid_email(email):
+        return jsonify(ok=False, message='รูปแบบอีเมลไม่ถูกต้อง')
+    if len(password) < 8:
+        return jsonify(ok=False, message='รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร')
+    if not d.get('consent'):
+        return jsonify(ok=False, message='กรุณายอมรับข้อกำหนดและนโยบายความเป็นส่วนตัว')
+    uid, now = new_id(), utcnow()
+    try:
+        with engine.begin() as c:
+            if c.execute(text('SELECT 1 FROM users WHERE lower(email) = :e'), {'e': email}).first():
+                return jsonify(ok=False, code='EXISTS', message='อีเมลนี้ลงทะเบียนแล้ว กรุณาเข้าสู่ระบบ')
+            plat = c.execute(text("SELECT id FROM tenants WHERE slug = 'platform'")).first()
+            if plat is None:
+                return jsonify(ok=False, message='ระบบสมาชิกยังไม่พร้อมใช้งาน กรุณาลองใหม่ภายหลัง'), 503
+            c.execute(text('INSERT INTO users (id, created_at, email, full_name, password_hash, status) '
+                           'VALUES (:id, :ca, :e, :n, :p, :s)'),
+                      {'id': uid, 'ca': now, 'e': email, 'n': name, 'p': hash_password(password), 's': 'ACTIVE'})
+            c.execute(text('INSERT INTO patients (id, created_at, user_id, tenant_id, address, lat, lng) '
+                           'VALUES (:id, :ca, :u, :t, :a, :lat, :lng)'),
+                      {'id': new_id(), 'ca': now, 'u': uid, 't': plat.id, 'a': 'กรุงเทพฯ', 'lat': 13.765,
+                       'lng': 100.643})
+            c.execute(text('INSERT INTO tenant_members (id, created_at, user_id, tenant_id, role_code, status) '
+                           'VALUES (:id, :ca, :u, :t, :r, :s)'),
+                      {'id': new_id(), 'ca': now, 'u': uid, 't': plat.id, 'r': 'PATIENT', 's': 'ACTIVE'})
+            c.execute(text('INSERT INTO audit_logs (id, created_at, actor_id, tenant_id, action, entity_type, '
+                           'entity_id, detail) VALUES (:id, :ca, :a, :t, :ac, :et, :ei, :d)'),
+                      {'id': new_id(), 'ca': now, 'a': uid, 't': plat.id, 'ac': 'REGISTER_PATIENT_WEB',
+                       'et': 'user', 'ei': uid, 'd': 'สมัครผ่านหน้าเว็บไซต์'})
+    except IntegrityError:
+        return jsonify(ok=False, code='EXISTS', message='อีเมลนี้ลงทะเบียนแล้ว กรุณาเข้าสู่ระบบ')
+    except SQLAlchemyError:
+        return jsonify(ok=False, message='ระบบสมาชิกยังไม่พร้อมใช้งาน กรุณาลองใหม่ภายหลัง'), 503
+    if SSO_SECRET:
+        return jsonify(ok=True, message='สมัครสมาชิกสำเร็จ กำลังพาเข้าสู่ระบบ...',
+                       redirect=f'{APP_URL}/portal?sso={make_sso_token(uid)}')
+    return jsonify(ok=True, message='สมัครสมาชิกสำเร็จ กรุณาเข้าสู่ระบบ')
+
+@app.post('/api/register/partner')
+def api_register_partner():
+    if rate_limited('partner', 5, 600):
+        return jsonify(ok=False, message='ส่งใบสมัครบ่อยเกินไป กรุณารอสักครู่'), 429
+    f = request.form
+    content = get_content()
+    types = {r['code']: r for r in content.get('registration', [])
+             if r.get('enabled') and r.get('target') == 'partner'}
+    reg_type = f.get('reg_type') or ''
+    if reg_type not in types:
+        return jsonify(ok=False, message='กรุณาเลือกประเภทการลงทะเบียน')
+    org = (f.get('org_name') or '').strip()[:255]
+    contact = (f.get('contact_name') or '').strip()[:255]
+    phone = (f.get('phone') or '').strip()[:32]
+    email = (f.get('email') or '').strip().lower()[:255]
+    if not org or not contact:
+        return jsonify(ok=False, message='กรุณากรอกชื่อหน่วยงานและชื่อผู้ติดต่อ')
+    if len(re.sub(r'\D', '', phone)) not in (9, 10):
+        return jsonify(ok=False, message='กรุณากรอกเบอร์โทร 9–10 หลัก')
+    if not valid_email(email):
+        return jsonify(ok=False, message='รูปแบบอีเมลไม่ถูกต้อง')
+    if not f.get('consent'):
+        return jsonify(ok=False, message='กรุณายอมรับนโยบายความเป็นส่วนตัว')
+    doc_id = None
+    doc = request.files.get('document')
+    if doc and doc.filename:
+        doc_id, err = store_media(doc, private=True, actor_name='public')
+        if err:
+            return jsonify(ok=False, message='เอกสารแนบ: ' + err)
+    try:
+        with engine.begin() as c:
+            aid = new_id()
+            c.execute(partner_applications.insert().values(
+                id=aid, created_at=utcnow(), reg_type=reg_type, org_name=org, contact_name=contact, phone=phone,
+                email=email, license_no=(f.get('license_no') or '').strip()[:128],
+                province=(f.get('province') or '').strip()[:128], message=(f.get('message') or '').strip()[:3000],
+                document_id=doc_id, status='NEW'))
+            audit(c, 'public', 'PARTNER_APPLY', f'{reg_type}: {org}')
+    except SQLAlchemyError:
+        return jsonify(ok=False, message='บันทึกใบสมัครไม่สำเร็จ กรุณาลองใหม่'), 503
+    return jsonify(ok=True, message=f'ได้รับใบสมัคร "{types[reg_type]["label"]}" ของ {org} แล้ว '
+                                    'ทีมงานจะติดต่อกลับภายใน 2 วันทำการ')
+
+# =============================================================================
+# 11. หลังบ้าน /admin
+# =============================================================================
+def admin_exists() -> bool:
+    try:
+        with engine.connect() as c:
+            return bool(c.execute(select(func.count()).select_from(site_admins)).scalar_one())
+    except SQLAlchemyError:
+        return False
+
+@app.get('/admin')
+def admin_home():
+    if not session.get('admin_id'):
+        return render_template('admin.html', mode='login', has_admin=admin_exists())
+    tab = request.args.get('tab', 'general')
+    if tab not in SCHEMA_BY_KEY and tab not in EXTRA_TABS:
+        tab = 'general'
+    content = get_content()
+    status_filter = request.args.get('status', '')
+    apps, admins = [], []
+    with engine.connect() as c:
+        new_count = c.execute(select(func.count()).select_from(partner_applications)
+                              .where(partner_applications.c.status == 'NEW')).scalar_one()
+        if tab == 'applications':
+            q = select(partner_applications).order_by(partner_applications.c.created_at.desc())
+            if status_filter in APP_STATUS:
+                q = q.where(partner_applications.c.status == status_filter)
+            apps = [dict(r._mapping) for r in c.execute(q).all()]
+        if tab == 'account':
+            admins = [dict(r._mapping) for r in c.execute(
+                select(site_admins.c.id, site_admins.c.username, site_admins.c.created_at,
+                       site_admins.c.last_login_at).order_by(site_admins.c.created_at)).all()]
+    sec = SCHEMA_BY_KEY.get(tab)
+    title = sec['title'] if sec else EXTRA_TABS[tab][0]
+    return render_template(
+        'admin.html', mode='panel', tab=tab, title=title, schema=SCHEMA, sec=sec,
+        data=content.get(tab) if sec else None, media=media_list(), apps=apps, admins=admins,
+        new_count=new_count, status_filter=status_filter,
+        reg_labels={r.get('code'): r.get('label') for r in content.get('registration', [])},
+        db_kind='SQLite (ข้อมูลหายเมื่อ deploy ใหม่)' if IS_SQLITE else 'PostgreSQL',
+        app_url=APP_URL, sso_ready=bool(SSO_SECRET), me=actor())
+
+@app.post('/admin/login')
+def admin_login():
+    if rate_limited('admin_login', 8, 900):
+        flash('พยายามเข้าสู่ระบบบ่อยเกินไป กรุณารอ 15 นาที', 'error')
+        return redirect('/admin')
+    username = (request.form.get('username') or '').strip()
+    password = request.form.get('password') or ''
+    with engine.connect() as c:
+        row = c.execute(select(site_admins).where(site_admins.c.username == username,
+                                                  site_admins.c.active.is_(True))).first()
+    if row is None or not verify_password(password, row.password_hash):
+        flash('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง', 'error')
+        return redirect('/admin')
+    session.clear()
+    session.permanent = True
+    session['admin_id'] = row.id
+    session['admin_user'] = row.username
+    with engine.begin() as c:
+        c.execute(site_admins.update().where(site_admins.c.id == row.id).values(last_login_at=utcnow()))
+        audit(c, row.username, 'ADMIN_LOGIN')
+    return redirect('/admin')
+
+@app.post('/admin/logout')
+def admin_logout():
+    session.clear()
+    return redirect('/admin')
+
+@app.post('/admin/save/<key>')
+@admin_required
+def admin_save(key: str):
+    sec = SCHEMA_BY_KEY.get(key)
+    if sec is None:
+        abort(404)
+    content = get_content()
+    value, errors = parse_section(sec, request.form, request.files, actor())
+    dup = [e for e in errors if 'ซ้ำกัน' in e]
+    if dup:
+        for e in dup:
+            flash(e, 'error')
+        return redirect(f'/admin?tab={key}')
+    content[key] = value
+    save_content(content, actor())
+    with engine.begin() as c:
+        audit(c, actor(), 'SAVE_SECTION', key)
+    for e in errors:
+        flash(e, 'error')
+    flash('บันทึกแล้ว หน้าเว็บอัปเดตทันที' + (' (บางไฟล์อัปโหลดไม่สำเร็จ)' if errors else ''), 'ok')
+    return redirect(f'/admin?tab={key}')
+
+@app.post('/admin/media/upload')
+@admin_required
+def admin_media_upload():
+    ok, fails = 0, []
+    for fs in request.files.getlist('files'):
+        if not fs or not fs.filename:
+            continue
+        mid, err = store_media(fs, actor_name=actor())
+        if err:
+            fails.append(f'{fs.filename}: {err}')
+        else:
+            ok += 1
+    if ok:
+        flash(f'อัปโหลดสำเร็จ {ok} ไฟล์', 'ok')
+    for e in fails:
+        flash(e, 'error')
+    return redirect('/admin?tab=media')
+
+@app.post('/admin/media/<mid>/delete')
+@admin_required
+def admin_media_delete(mid: str):
+    if mid in json.dumps(get_content()):
+        flash('ไฟล์นี้ยังถูกใช้อยู่บนหน้าเว็บ กรุณาเอาออกจากส่วนที่ใช้ก่อนแล้วจึงลบ', 'error')
+        return redirect('/admin?tab=media')
+    with engine.begin() as c:
+        c.execute(site_media.delete().where(site_media.c.id == mid, site_media.c.kind != 'private'))
+        audit(c, actor(), 'DELETE_MEDIA', mid)
+    flash('ลบไฟล์แล้ว', 'ok')
+    return redirect('/admin?tab=media')
+
+@app.post('/admin/applications/<aid>')
+@admin_required
+def admin_application_update(aid: str):
+    status = request.form.get('status') or ''
+    if status not in APP_STATUS:
+        abort(400)
+    with engine.begin() as c:
+        c.execute(partner_applications.update().where(partner_applications.c.id == aid).values(
+            status=status, admin_note=(request.form.get('admin_note') or '').strip()[:3000],
+            updated_at=utcnow(), updated_by=actor()))
+        audit(c, actor(), 'APPLICATION_' + status, aid)
+    flash('บันทึกสถานะใบสมัครแล้ว', 'ok')
+    return redirect('/admin?tab=applications')
+
+@app.post('/admin/account/password')
+@admin_required
+def admin_change_password():
+    current = request.form.get('current') or ''
+    new = request.form.get('new') or ''
+    if len(new) < 10 or new != (request.form.get('confirm') or ''):
+        flash('รหัสผ่านใหม่ต้องยาวอย่างน้อย 10 ตัวอักษร และพิมพ์ยืนยันให้ตรงกัน', 'error')
+        return redirect('/admin?tab=account')
+    with engine.begin() as c:
+        row = c.execute(select(site_admins).where(site_admins.c.id == session['admin_id'])).first()
+        if row is None or not verify_password(current, row.password_hash):
+            flash('รหัสผ่านปัจจุบันไม่ถูกต้อง', 'error')
+            return redirect('/admin?tab=account')
+        c.execute(site_admins.update().where(site_admins.c.id == row.id).values(password_hash=hash_password(new)))
+        audit(c, actor(), 'CHANGE_PASSWORD')
+    flash('เปลี่ยนรหัสผ่านแล้ว', 'ok')
+    return redirect('/admin?tab=account')
+
+@app.post('/admin/account/add')
+@admin_required
+def admin_add_user():
+    username = re.sub(r'[^A-Za-z0-9_.@-]', '', request.form.get('username') or '')[:64]
+    password = request.form.get('password') or ''
+    if len(username) < 3 or len(password) < 10:
+        flash('ชื่อผู้ใช้อย่างน้อย 3 ตัว (a-z 0-9 _ . @ -) และรหัสผ่านอย่างน้อย 10 ตัวอักษร', 'error')
+        return redirect('/admin?tab=account')
+    try:
+        with engine.begin() as c:
+            c.execute(site_admins.insert().values(id=new_id(), username=username,
+                                                  password_hash=hash_password(password), active=True,
+                                                  created_at=utcnow()))
+            audit(c, actor(), 'ADD_ADMIN', username)
+    except IntegrityError:
+        flash('ชื่อผู้ใช้นี้มีอยู่แล้ว', 'error')
+        return redirect('/admin?tab=account')
+    flash(f'เพิ่มผู้ดูแล {username} แล้ว', 'ok')
+    return redirect('/admin?tab=account')
+
+@app.post('/admin/account/<uid>/delete')
+@admin_required
+def admin_delete_user(uid: str):
+    if uid == session.get('admin_id'):
+        flash('ลบบัญชีของตัวเองไม่ได้', 'error')
+        return redirect('/admin?tab=account')
+    with engine.begin() as c:
+        c.execute(site_admins.delete().where(site_admins.c.id == uid))
+        audit(c, actor(), 'DELETE_ADMIN', uid)
+    flash('ลบผู้ดูแลแล้ว', 'ok')
+    return redirect('/admin?tab=account')
+
+@app.get('/admin/export')
+@admin_required
+def admin_export():
+    data = json.dumps(get_content(), ensure_ascii=False, indent=2)
+    return Response(data, mimetype='application/json',
+                    headers={'Content-Disposition': 'attachment; filename=teleseven-content.json'})
+
+@app.post('/admin/import')
+@admin_required
+def admin_import():
+    fs = request.files.get('file')
+    try:
+        data = json.loads((fs.read() if fs else b'').decode('utf-8'))
+        if not isinstance(data, dict):
+            raise ValueError
+    except (ValueError, UnicodeDecodeError):
+        flash('ไฟล์สำรองไม่ถูกต้อง', 'error')
+        return redirect('/admin?tab=account')
+    save_content(deep_merge(DEFAULT_CONTENT, data), actor())
+    flash('นำเข้าเนื้อหาจากไฟล์สำรองแล้ว', 'ok')
+    return redirect('/admin?tab=account')
+
+# =============================================================================
+# 12. เริ่มต้นระบบ
+# =============================================================================
+def init_db() -> None:
+    for attempt in range(3):
+        try:
+            md.create_all(engine)
+            break
+        except SQLAlchemyError:
+            if attempt == 2:
+                raise
+            time.sleep(1.5)
+    try:
+        with engine.begin() as c:
+            row = c.execute(select(site_admins.c.id).where(site_admins.c.username == ADMIN_USERNAME)).first()
+            total = c.execute(select(func.count()).select_from(site_admins)).scalar_one()
+            if row and ADMIN_RESET and ADMIN_PASSWORD:
+                c.execute(site_admins.update().where(site_admins.c.id == row.id)
+                          .values(password_hash=hash_password(ADMIN_PASSWORD), active=True))
+            elif total == 0 and ADMIN_PASSWORD:
+                c.execute(site_admins.insert().values(id=new_id(), username=ADMIN_USERNAME,
+                                                      password_hash=hash_password(ADMIN_PASSWORD), active=True,
+                                                      created_at=utcnow()))
+    except IntegrityError:
+        pass
+
+try:
+    init_db()
+except SQLAlchemyError as exc:
+    print('WARNING: เตรียมฐานข้อมูลไม่สำเร็จ:', exc)
+
+if __name__ == '__main__':
+    app.run(host='0.0.0.0', port=int(os.getenv('PORT', '8000')), debug=not ON_RENDER)
