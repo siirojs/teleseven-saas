@@ -865,9 +865,9 @@ def render_booking(core, ctx, scope, key: str) -> None:
 
     
         if ss.get(pay_url_key):
-        st.success('สร้างรายการชำระเงินแล้ว กดปุ่มด้านล่างเพื่อสแกน PromptPay หรือชำระด้วยบัตร')
-        st.link_button(f'💳 ชำระเงิน {core.baht(o.price)} ผ่าน Stripe', ss[pay_url_key], type='primary')
-        st.caption('ชำระเสร็จแล้ว ระบบจะพากลับมาที่ตารางนัดหมายและยืนยันนัดให้อัตโนมัติ (ไม่ต้องเข้าสู่ระบบใหม่)')
+            st.success('สร้างรายการชำระเงินแล้ว กดปุ่มด้านล่างเพื่อสแกน PromptPay หรือชำระด้วยบัตร')
+            st.link_button(f'💳 ชำระเงิน {core.baht(o.price)} ผ่าน Stripe', ss[pay_url_key], type='primary')
+            st.caption('ชำระเสร็จแล้ว ระบบจะพากลับมาที่ตารางนัดหมายและยืนยันนัดให้อัตโนมัติ (ไม่ต้องเข้าสู่ระบบใหม่)')
 
         digits = ''.join(ch for ch in phone if ch.isdigit())
         if not agree:
@@ -1367,7 +1367,7 @@ def handle_stripe_return(core) -> None:
                 if latest_id:
                     add_history(db, latest_id, 'STRIPE_PAID', f"{res['amount_thb']:.2f}", ref_key, m['patient_user_id'])
                 for k in ('bk', 'bk_portal', 'bkstaff'):
-                _reset_pick(k)
+                    _reset_pick(k)
 
             st.success(f'ชำระเงินสำเร็จ {core.baht(res["amount_thb"])} และยืนยันนัดหมายเรียบร้อยแล้ว! ({msg})')
         else:
