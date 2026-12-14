@@ -864,23 +864,10 @@ def render_booking(core, ctx, scope, key: str) -> None:
                 st.error(f'ไม่สามารถสร้างหน้าชำระเงิน Stripe ได้: {exc}')
 
     
-        if ss.get(pay_url_key):
-            st.success('สร้างรายการชำระเงินแล้ว กดปุ่มด้านล่างเพื่อสแกน PromptPay หรือชำระด้วยบัตร')
-            st.link_button(f'💳 ชำระเงิน {core.baht(o.price)} ผ่าน Stripe', ss[pay_url_key], type='primary')
-            st.caption('ชำระเสร็จแล้ว ระบบจะพากลับมาที่ตารางนัดหมายและยืนยันนัดให้อัตโนมัติ (ไม่ต้องเข้าสู่ระบบใหม่)')
-
-        digits = ''.join(ch for ch in phone if ch.isdigit())
-        if not agree:
-            st.error('กรุณายอมรับนโยบายการนัดหมาย')
-        elif len(digits) not in (9, 10):
-            st.error('กรุณากรอกเบอร์โทร 9–10 หลัก')
-        else:
-            ok, msg = book(core, ctx, patient_user_id, pt_id, sel_day, sel_time, mode, visit_type,
-                           symptoms, phone.strip())
-            if ok:
-                _reset_pick(key)
-            core.flash(ok, msg)
-
+    if ss.get(pay_url_key):
+        st.success('สร้างรายการชำระเงินแล้ว กดปุ่มด้านล่างเพื่อสแกน PromptPay หรือชำระด้วยบัตร')
+        st.link_button(f'💳 ชำระเงิน {core.baht(o.price)} ผ่าน Stripe', ss[pay_url_key], type='primary')
+        st.caption('ชำระเสร็จแล้ว ระบบจะพากลับมาที่ตารางนัดหมายและยืนยันนัดให้อัตโนมัติ (ไม่ต้องเข้าสู่ระบบใหม่)')
 
 def reschedule_widget(core, ctx, r: dict, by_patient: bool, key: str) -> None:
     today = core.today_th()
