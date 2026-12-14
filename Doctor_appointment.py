@@ -229,11 +229,18 @@ def _set_state(key: str, value) -> None:
 def _reset_pick(key: str) -> None:
     st.session_state[key + '_day'] = None
     st.session_state[key + '_time'] = None
+    st.session_state.pop(key + '_stripe_url', None)
 
 
 def _pick_day(key: str, d: date) -> None:
     st.session_state[key + '_day'] = d
     st.session_state[key + '_time'] = None
+    st.session_state.pop(key + '_stripe_url', None)
+
+
+def _pick_time(key: str, t: str) -> None:
+    st.session_state[key + '_time'] = t
+    st.session_state.pop(key + '_stripe_url', None)
 
 
 def _shift_month(mkey: str, step: int) -> None:
@@ -787,7 +794,7 @@ def render_booking(core, ctx, scope, key: str) -> None:
             cols = st.columns(8)
             for j, t in enumerate(items[i:i + 8]):
                 _btn(cols[j], t, key=f'{key}_t_{t}', type='primary' if t == sel_time else 'secondary',
-                     on_click=_set_state, args=(key + '_time', t))
+                     on_click=_pick_time, args=(key, t))
     if not sel_time or sel_time not in free:
         return
 
@@ -856,15 +863,12 @@ def render_booking(core, ctx, scope, key: str) -> None:
             except Exception as exc:
                 st.error(f'ไม่สามารถสร้างหน้าชำระเงิน Stripe ได้: {exc}')
 
-    if ss.get(pay_url_key):
-        st.success('สร้างรายการชำระเงินเรียบร้อยแล้ว กดปุ่มด้านล่างเพื่อสแกน PromptPay หรือชำระด้วยบัตร')
-        st.link_button(
-            f'💳 ชำระเงิน {core.baht(o.price)} ผ่าน Stripe (PromptPay / บัตรเครดิต)',
-            ss[pay_url_key],
-            type='primary',
-            use_container_width=True,
-        )
-        st.stop()
+    
+        if ss.get(pay_url_key):
+        st.success('สร้างรายการชำระเงินแล้ว กดปุ่มด้านล่างเพื่อสแกน PromptPay หรือชำระด้วยบัตร')
+        st.link_button(f'💳 ชำระเงิน {core.baht(o.price)} ผ่าน Stripe', ss[pay_url_key], type='primary')
+        st.caption('ชำระเสร็จแล้ว ระบบจะพากลับมาที่ตารางนัดหมายและยืนยันนัดให้อัตโนมัติ (ไม่ต้องเข้าสู่ระบบใหม่)')
+
         digits = ''.join(ch for ch in phone if ch.isdigit())
         if not agree:
             st.error('กรุณายอมรับนโยบายการนัดหมาย')
@@ -1362,8 +1366,9 @@ def handle_stripe_return(core) -> None:
                 ).scalar_one_or_none()
                 if latest_id:
                     add_history(db, latest_id, 'STRIPE_PAID', f"{res['amount_thb']:.2f}", ref_key, m['patient_user_id'])
-            _reset_pick('bk')
-            st.session_state.pop('bk_stripe_url', None)
+                for k in ('bk', 'bk_portal', 'bkstaff'):
+                _reset_pick(k)
+
             st.success(f'ชำระเงินสำเร็จ {core.baht(res["amount_thb"])} และยืนยันนัดหมายเรียบร้อยแล้ว! ({msg})')
         else:
             st.error(f'ชำระเงินสำเร็จแล้ว แต่บันทึกนัดไม่สำเร็จ ({msg}) กรุณาติดต่อคลินิกพร้อมรหัสอ้างอิง: {ref_key}')

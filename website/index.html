@@ -188,6 +188,15 @@ footer a:hover{color:#fff}
   .facts{grid-template-columns:1fr}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none !important;scroll-behavior:auto !important}}
+.reg-dd{position:relative}
+.reg-menu{display:none;position:absolute;right:0;top:calc(100% + 12px);width:min(340px,90vw);max-height:70vh;overflow:auto;
+  background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 20px 50px rgba(28,22,69,.22);padding:8px;z-index:60}
+.reg-dd.open .reg-menu{display:block}
+.reg-menu .head{font-size:.72rem;color:var(--muted);padding:6px 12px;font-weight:600;letter-spacing:.5px}
+.reg-menu a{display:block;padding:9px 12px;border-radius:10px}
+.reg-menu a:hover{background:var(--soft)}
+.reg-menu b{display:block;font-size:.88rem;font-weight:600}
+.reg-menu small{display:block;font-size:.76rem;color:var(--muted);line-height:1.45}
 </style>
 </head>
 <body>
@@ -207,7 +216,22 @@ footer a:hover{color:#fff}
     </a>
     <div class="nav-actions">
       <a class="signin" href="https://app.teleseven.org/login">เข้าสู่ระบบ</a>
-      <a class="btn btn-primary btn-sm" href="https://app.teleseven.org/login">ลงทะเบียน</a>
+      <div class="reg-dd" id="regDD">
+  <button class="btn btn-primary btn-sm" type="button" id="regBtn" aria-haspopup="true" aria-expanded="false">ลงทะเบียน ▾</button>
+  <div class="reg-menu" role="menu">
+    <div class="head">เลือกประเภทผู้ใช้งาน</div>
+    <a href="https://app.teleseven.org/login?tab=register&type=patient"><b>ผู้ป่วย / ผู้รับบริการ</b><small>จองนัด ปรึกษาแพทย์ รับยาถึงบ้าน</small></a>
+    <a href="https://app.teleseven.org/login?tab=register&type=solo_doctor"><b>แพทย์อิสระ</b><small>เปิดคลินิกออนไลน์ของตัวเอง</small></a>
+    <a href="https://app.teleseven.org/login?tab=register&type=clinic"><b>แพทย์คลินิก / โรงพยาบาล</b><small>บริการออนไลน์ทั้งสถานพยาบาล</small></a>
+    <a href="https://app.teleseven.org/login?tab=register&type=caregiver"><b>ศูนย์ดูแลผู้ป่วย (Caregiver Center)</b><small>ดูแลผู้สูงอายุและผู้ป่วยที่บ้าน</small></a>
+    <a href="https://app.teleseven.org/login?tab=register&type=pharmacy"><b>ร้านยา</b><small>รับใบสั่งยาออนไลน์และจัดส่งยา</small></a>
+    <a href="https://app.teleseven.org/login?tab=register&type=insurer"><b>บริษัทประกันสุขภาพ</b><small>เชื่อมสิทธิ์ประกันและการเคลม</small></a>
+    <a href="https://app.teleseven.org/login?tab=register&type=sso"><b>กองทุนประกันสังคม</b><small>ดูแลผู้ประกันตนผ่านระบบออนไลน์</small></a>
+    <a href="https://app.teleseven.org/login?tab=register&type=nhso"><b>สปสช.</b><small>บริการตามสิทธิหลักประกันสุขภาพ</small></a>
+    <a href="https://app.teleseven.org/login?tab=register&type=ambulance"><b>รถพยาบาล (รับ-ส่งผู้ป่วย)</b><small>ส่งตรวจต่อที่โรงพยาบาล ไม่ใช่บริการฉุกเฉิน</small></a>
+    <a href="https://app.teleseven.org/login?tab=register&type=logistics"><b>บริษัทขนส่งยา</b><small>เช่น ไปรษณีย์ไทย Flash Express</small></a>
+  </div>
+</div>
       <button class="menu-btn" id="menuBtn" aria-label="เปิดเมนู" aria-expanded="false" aria-controls="mobileMenu">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
       </button>
@@ -318,7 +342,7 @@ footer a:hover{color:#fff}
           <div class="fact"><b>3 รูปแบบ</b><span>การจัดยา: ร้านในเครือ · ร้านเครือข่าย · แบบผสม</span></div>
           <div class="fact"><b>1 แดชบอร์ด</b><span>นัดหมาย เวชระเบียน รายได้ และรายงาน</span></div>
         </div>
-        <a class="btn btn-outline" href="https://app.teleseven.org/login">สมัครเป็นคลินิกพาร์ทเนอร์</a>
+        <a class="btn btn-outline" href="https://app.teleseven.org/login?tab=register&type=clinic">สมัครเป็นคลินิกพาร์ทเนอร์</a>
       </div>
       <div class="panel-media p1" role="img" aria-label="ทีมแพทย์ในคลินิก"></div>
     </div>
@@ -332,7 +356,7 @@ footer a:hover{color:#fff}
           <div class="fact"><b>T+2</b><span>รอบปิดยอดรายได้หลังให้บริการ</span></div>
           <div class="fact"><b>ทุกรายการ</b><span>แสดงค่าธรรมเนียมและภาษีที่หักอย่างชัดเจน</span></div>
         </div>
-        <a class="btn btn-outline" href="https://app.teleseven.org/login">สมัครเป็นแพทย์ในเครือข่าย</a>
+        <a class="btn btn-outline" href="https://app.teleseven.org/login?tab=register&type=solo_doctor">สมัครเป็นแพทย์ในเครือข่าย</a>
       </div>
       <div class="panel-media p2" role="img" aria-label="แพทย์ให้คำปรึกษาผ่านวิดีโอ"></div>
     </div>
@@ -346,7 +370,7 @@ footer a:hover{color:#fff}
           <div class="fact"><b>ตามโซน</b><span>รับออเดอร์จากผู้ป่วยในพื้นที่ที่กำหนด</span></div>
           <div class="fact"><b>เภสัชกรตรวจก่อน</b><span>ทุกใบสั่งยาผ่านการตรวจสอบก่อนจ่ายยา</span></div>
         </div>
-        <a class="btn btn-outline" href="https://app.teleseven.org/login">สมัครเป็นร้านยาพาร์ทเนอร์</a>
+        <a class="btn btn-outline" href="https://app.teleseven.org/login?tab=register&type=pharmacy">สมัครเป็นร้านยาพาร์ทเนอร์</a>
       </div>
       <div class="panel-media p3" role="img" aria-label="เภสัชกรในร้านยา"></div>
     </div>
@@ -411,7 +435,7 @@ footer a:hover{color:#fff}
       <h2>พร้อมดูแลสุขภาพของคุณแล้ววันนี้</h2>
       <p>ลงทะเบียนฟรี แล้วเลือกพบแพทย์ในเวลาที่สะดวก</p>
       <div class="hero-ctas">
-        <a class="btn btn-light" href="https://app.teleseven.org/login">ลงทะเบียนผู้ป่วย</a>
+        <a class="btn btn-light" href="https://app.teleseven.org/login?tab=register&type=patient">ลงทะเบียนผู้ป่วย</a>
         <a class="btn btn-ghost" href="#partners" data-open-tab="tab-clinic">สำหรับคลินิกและแพทย์</a>
       </div>
     </div>
@@ -503,6 +527,15 @@ footer a:hover{color:#fff}
   });
 
   document.getElementById('year').textContent = new Date().getFullYear();
+  var dd = document.getElementById('regDD'), rb = document.getElementById('regBtn');
+  rb.addEventListener('click', function (e) {
+    e.stopPropagation();
+    rb.setAttribute('aria-expanded', dd.classList.toggle('open') ? 'true' : 'false');
+  });
+  document.addEventListener('click', function (e) {
+    if (!dd.contains(e.target)) { dd.classList.remove('open'); rb.setAttribute('aria-expanded', 'false'); }
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') dd.classList.remove('open'); });
 })();
 </script>
 </body>
