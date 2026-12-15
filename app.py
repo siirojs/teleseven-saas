@@ -76,8 +76,8 @@ IS_SQLITE = DATABASE_URL.startswith('sqlite')
 DEMO_MODE = env_flag('DEMO_MODE', True)
 ALLOW_RESET = env_flag('ALLOW_RESET', not ON_RENDER)
 DEMO_PASSWORD = os.getenv('DEMO_PASSWORD', 'Demo@1234')
+BRAND_NAME = 'Teleseven: Health@7/24'
 WEBSITE_URL = (os.getenv('WEBSITE_URL')
-               BRAND_NAME = 'Teleseven: Health@7/24'
                or ('https://www.teleseven.org' if ON_RENDER else 'http://localhost:8000')).rstrip('/')
 
 TZ_TH = timezone(timedelta(hours=7))
