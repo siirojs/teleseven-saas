@@ -1,36 +1,168 @@
-# =============================================================================
-# gateway.py — ประตูเข้าระบบ app.teleseven.org (เชื่อมกับหน้า Landing www.teleseven.org)
-#
-#   /login                               เข้าสู่ระบบ (User / Password / Login / ลงทะเบียน)
-#   /login?tab=register&type=<code>      ลงทะเบียนตามประเภทที่เลือกจาก Landing
-#   จำการเข้าสู่ระบบด้วย cookie 7 วัน    รีเฟรช เปิดแท็บใหม่ หรือกลับจาก Stripe ไม่หลุด
-#   ใบสมัครพาร์ทเนอร์                    Admin อนุมัติแล้วระบบสร้างบัญชีให้อัตโนมัติ
-#
-# ไฟล์นี้ไม่ import app.py — app.py ส่งทุกอย่างมาให้ผ่านตัวแปร core
-# =============================================================================
+"""
+Teleseven Persistent Session Gateway (gateway.py)
+รองรับการเก็บและกู้คืนสถานะล็อกอินด้วย Signed Cookie (HMAC-SHA256)
+"""
+
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import json
-import re
-import secrets
-import time as _time
-import uuid
-from datetime import datetime, timedelta, timezone
+import os
+import time
+from typing import Any, Optional
 
 import streamlit as st
 import streamlit.components.v1 as components
-from sqlalchemy import Column, DateTime, Integer, LargeBinary, String, Text, select
-from sqlalchemy.orm import DeclarativeBase
 
-COOKIE_NAME = 't7_session'
-SESSION_DAYS = 7
-MAX_DOC_BYTES = 10 * 1024 * 1024
-EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+
+COOKIE_NAME = os.getenv("TELESEVEN_SESSION_COOKIE", "t7_session")
+SESSION_TTL_SECONDS = int(os.getenv("TELESEVEN_SESSION_TTL", str(7 * 24 * 3600)))  # 7 วัน
+_COOKIE_OPS_KEY = "_gw_cookie_ops"
+_LOGGED_OUT_KEY = "_gw_logged_out"
 
----
 
-## แก้ `app.py` (7 จุด แต่ละจุดแทนทั้งฟังก์ชันหรือทั้งบรรทัด)
+def _get_secret(ns: Any = None) -> bytes:
+    """ดึง secret key จาก environment variable หรือ namespace"""
+    secret = (
+        os.getenv("SESSION_SECRET")
+        or os.getenv("SECRET_KEY")
+        or os.getenv("SSO_SECRET")
+        or "teleseven-default-session-secret-change-in-prod"
+    )
+    if ns is not None:
+        if isinstance(ns, dict):
+            secret = ns.get("SESSION_SECRET") or ns.get("SECRET_KEY") or secret
+        else:
+            secret = getattr(ns, "SESSION_SECRET", None) or getattr(ns, "SECRET_KEY", None) or secret
+    return str(secret).encode("utf-8")
 
-**จุดที่ 1:** ใต้บรรทัด `import Doctor_appointment as da` ให้เพิ่ม
-```python
-import gateway as gw
+
+def _b64url_encode(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(data: str) -> bytes:
+    padding = "=" * (-len(data) % 4)
+    return base64.urlsafe_b64decode((data + padding).encode("ascii"))
+
+
+def _sign_payload(payload: dict[str, Any], secret: bytes) -> str:
+    raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=False, default=str).encode("utf-8")
+    body = _b64url_encode(raw)
+    sig = hmac.new(secret, body.encode("ascii"), hashlib.sha256).digest()
+    return f"{body}.{_b64url_encode(sig)}"
+
+
+def _verify_token(token: str, secret: bytes) -> Optional[dict[str, Any]]:
+    if not token or "." not in token:
+        return None
+    try:
+        body, sig_b64 = token.split(".", 1)
+        expected_sig = hmac.new(secret, body.encode("ascii"), hashlib.sha256).digest()
+        actual_sig = _b64url_decode(sig_b64)
+        if not hmac.compare_digest(expected_sig, actual_sig):
+            return None
+        payload = json.loads(_b64url_decode(body).decode("utf-8"))
+        if not isinstance(payload, dict):
+            return None
+        exp = payload.get("exp", 0)
+        if exp and time.time() > float(exp):
+            return None
+        return payload
+    except Exception:
+        return None
+
+
+def _read_cookie(name: str) -> Optional[str]:
+    """อ่าน Cookie ผ่าน st.context.cookies (รองรับ Streamlit 1.37+)"""
+    try:
+        cookies = st.context.cookies
+        if cookies and name in cookies:
+            return cookies.get(name)
+    except Exception:
+        pass
+    return None
+
+
+def _queue_cookie_op(action: str, name: str, value: str = "", max_age: int = 0) -> None:
+    ops = st.session_state.setdefault(_COOKIE_OPS_KEY, [])
+    ops.append({
+        "action": action,
+        "name": name,
+        "value": value,
+        "max_age": max_age,
+    })
+
+
+def start_session(ns: Any, ctx: dict[str, Any]) -> None:
+    """บันทึก ctx ลง session_state และเข้าคิวเขียน Signed Cookie"""
+    if not isinstance(ctx, dict):
+        return
+
+    st.session_state["ctx"] = ctx
+    st.session_state.pop(_LOGGED_OUT_KEY, None)
+
+    now = int(time.time())
+    payload = {
+        "ctx": ctx,
+        "iat": now,
+        "exp": now + SESSION_TTL_SECONDS,
+    }
+    token = _sign_payload(payload, _get_secret(ns))
+    _queue_cookie_op("set", COOKIE_NAME, value=token, max_age=SESSION_TTL_SECONDS)
+
+
+def end_session(ns: Any) -> None:
+    """ล้างสถานะล็อกอินใน session_state และเข้าคิวลบ Cookie"""
+    st.session_state.pop("ctx", None)
+    st.session_state[_LOGGED_OUT_KEY] = True
+    _queue_cookie_op("delete", COOKIE_NAME, value="", max_age=0)
+
+
+def restore_session(ns: Any) -> Optional[dict[str, Any]]:
+    """กู้คืน ctx จาก Cookie หากยังไม่มีใน st.session_state"""
+    if st.session_state.get("ctx"):
+        return st.session_state["ctx"]
+
+    if st.session_state.get(_LOGGED_OUT_KEY):
+        return None
+
+    token = _read_cookie(COOKIE_NAME)
+    if not token:
+        return None
+
+    payload = _verify_token(token, _get_secret(ns))
+    if not payload or not isinstance(payload.get("ctx"), dict):
+        return None
+
+    ctx = payload["ctx"]
+    st.session_state["ctx"] = ctx
+    return ctx
+
+
+def flush_cookie_ops(on_render: bool = False) -> None:
+    """ส่งคำสั่งเขียน/ลบ Cookie ที่ค้างอยู่ในคิวไปยังเบราว์เซอร์"""
+    ops = st.session_state.pop(_COOKIE_OPS_KEY, None)
+    if not ops:
+        return
+
+    secure_attr = "; Secure" if on_render else ""
+    js_lines: list[str] = []
+
+    for op in ops:
+        name = op.get("name", COOKIE_NAME)
+        if op.get("action") == "delete":
+            cookie_str = f"{name}=; Path=/; Max-Age=0; SameSite=Lax{secure_attr}"
+        else:
+            val = op.get("value", "")
+            max_age = int(op.get("max_age", SESSION_TTL_SECONDS))
+            cookie_str = f"{name}={val}; Path=/; Max-Age={max_age}; SameSite=Lax{secure_attr}"
+
+        js_lines.append(
+            f"try {{ window.parent.document.cookie = {json.dumps(cookie_str)}; }} "
+            f"catch(e) {{ document.cookie = {json.dumps(cookie_str)}; }}"
+        )
+
+    html = "<script>" + "\n".join(js_lines) + "</script>"
+    components.html(html, height=0, width=0)
