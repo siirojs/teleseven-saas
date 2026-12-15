@@ -1,5 +1,5 @@
 # =============================================================================
-# Telemed Marketplace + OpenMRS — app.py (ไฟล์หลัก)
+# Teleseven: Health@7/24 + OpenMRS — app.py (ไฟล์หลัก)
 #
 # ทำงานคู่กับ Doctor_appointment.py (ตารางนัดหมาย) เป็นระบบเดียว
 # ใช้ได้ทั้งบนเครื่องตัวเอง (SQLite + OpenMRS localhost) และบนเว็บจริง app.teleseven.org
@@ -32,6 +32,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
 import requests
+from html import escape as hesc
 import streamlit as st
 from sqlalchemy import (
     Boolean,
@@ -76,6 +77,7 @@ DEMO_MODE = env_flag('DEMO_MODE', True)
 ALLOW_RESET = env_flag('ALLOW_RESET', not ON_RENDER)
 DEMO_PASSWORD = os.getenv('DEMO_PASSWORD', 'Demo@1234')
 WEBSITE_URL = (os.getenv('WEBSITE_URL')
+               BRAND_NAME = 'Teleseven: Health@7/24'
                or ('https://www.teleseven.org' if ON_RENDER else 'http://localhost:8000')).rstrip('/')
 
 TZ_TH = timezone(timedelta(hours=7))
@@ -445,17 +447,20 @@ def _all_metadata() -> list:
     return [Base.metadata, da.DBase.metadata]
 
 
-@st.cache_resource(show_spinner='กำลังเตรียมฐานข้อมูลและข้อมูลตัวอย่าง...')
+@st.cache_resource(show_spinner='กำลังเตรียมระบบ...')
 def get_db():
     if IS_SQLITE:
         engine = create_engine(DATABASE_URL, connect_args={'check_same_thread': False})
     else:
         engine = create_engine(DATABASE_URL, pool_pre_ping=True, pool_size=5, max_overflow=5, pool_recycle=300)
     for md in _all_metadata():
-        md.create_all(engine)   # สร้างเฉพาะตารางที่ยังไม่มี ข้อมูลเดิมไม่หาย
+        md.create_all(engine)
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     with factory() as db:
         seed_if_empty(db)
+        platform = db.execute(select(Tenant).where(Tenant.slug == 'platform')).scalar_one_or_none()
+        if platform is not None and platform.name != BRAND_NAME:
+            platform.name = BRAND_NAME
         db.commit()
     return engine, factory
 
@@ -1582,55 +1587,202 @@ def require_login() -> dict | None:
     return ctx
 
 
+BRAND_CSS = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Noto+Serif+Thai:wght@500;600;700&display=swap');
+:root{--t7-ink:#1C1645;--t7-brand:#4B2FD6;--t7-dark:#3A21B8;--t7-soft:#F3F2F8;--t7-line:#E4E2EE;--t7-muted:#5D5A72}
+header[data-testid="stHeader"],[data-testid="stToolbar"],[data-testid="stDecoration"],#MainMenu,footer{display:none !important}
+.stApp{background:#fff}
+.stApp,.stMarkdown,.stMarkdown p,.stMarkdown li,label,input,textarea,.stButton button,.stFormSubmitButton button,
+[data-testid="stMetricValue"],[data-testid="stMetricLabel"],[data-testid="stCaptionContainer"]{font-family:'IBM Plex Sans Thai',system-ui,sans-serif !important}
+h1,h2,h3{font-family:'Noto Serif Thai',Georgia,serif !important;color:var(--t7-ink) !important;font-weight:600 !important}
+.block-container{padding-top:.8rem !important;max-width:1180px}
+.stButton button,.stFormSubmitButton button,[data-testid="stLinkButton"] a{border-radius:999px !important;font-weight:600 !important}
+.stButton button[kind="primary"],.stFormSubmitButton button[kind="primary"],[data-testid="stLinkButton"] a[kind="primary"]{background:var(--t7-brand) !important;border-color:var(--t7-brand) !important;color:#fff !important}
+.stTabs [aria-selected="true"]{color:var(--t7-brand) !important}
+.stTabs [data-baseweb="tab-highlight"]{background:var(--t7-brand) !important}
+[data-testid="stSidebar"]{background:var(--t7-soft)}
+.t7-side-logo{line-height:1;margin:4px 0 14px}
+.t7-side-logo b{font-family:'Noto Serif Thai',serif;font-size:1.35rem;color:var(--t7-ink)}
+.t7-side-logo b span,.t7-logo b span{color:var(--t7-brand)}
+.t7-side-logo small,.t7-logo small{display:block;font-size:.58rem;letter-spacing:3px;color:var(--t7-brand);margin-top:4px;font-weight:600}
+.t7-nav{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;background:#fff;border-radius:12px;box-shadow:0 6px 24px rgba(28,22,69,.12);padding:10px 18px;max-width:1040px;margin:0 auto 22px}
+.t7-links{display:flex;gap:22px;font-size:.88rem;font-weight:500}
+.t7-links a,.t7-link{color:var(--t7-ink) !important;text-decoration:none !important}
+.t7-links a:hover,.t7-link:hover{color:var(--t7-brand) !important}
+.t7-logo{display:flex;flex-direction:column;align-items:center;line-height:1;text-decoration:none !important}
+.t7-logo b{font-family:'Noto Serif Thai',serif;font-size:1.4rem;font-weight:700;color:var(--t7-ink)}
+.t7-act{display:flex;justify-content:flex-end;align-items:center;gap:14px;font-size:.88rem;font-weight:500}
+.t7-user{color:var(--t7-muted);font-size:.85rem}
+.t7-btn{display:inline-block;border-radius:999px;font-weight:600;padding:9px 20px;font-size:.88rem;border:1.5px solid transparent;text-decoration:none !important;white-space:nowrap}
+.t7-btn-primary{background:var(--t7-brand);color:#fff !important}
+.t7-btn-primary:hover{background:var(--t7-dark)}
+.t7-btn-light{background:#fff;color:var(--t7-brand) !important}
+.t7-btn-ghost{border-color:rgba(255,255,255,.9);color:#fff !important}
+.t7-hero{border-radius:22px;color:#fff;text-align:center;padding:64px 24px 52px;
+  background:radial-gradient(circle at 18% 25%,rgba(140,115,255,.9) 0,transparent 45%),radial-gradient(circle at 85% 70%,rgba(80,200,220,.45) 0,transparent 40%),linear-gradient(135deg,#21175A,#4B2FD6)}
+.t7-eyebrow{display:inline-block;font-size:.75rem;font-weight:600;letter-spacing:2px;background:rgba(255,255,255,.16);padding:6px 14px;border-radius:999px;margin-bottom:16px}
+.t7-h1{font-family:'Noto Serif Thai',serif;font-weight:600;font-size:clamp(2rem,4.4vw,3.1rem);line-height:1.3;margin-bottom:12px;color:#fff}
+.t7-hero p{color:#fff !important;opacity:.93;max-width:660px;margin:0 auto 26px;font-size:1.02rem}
+.t7-ctas{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+.t7-note{margin-top:18px;font-size:.82rem;opacity:.85}
+.t7-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:26px 0 8px}
+.t7-stats div{border:1px solid var(--t7-line);border-radius:14px;padding:18px;text-align:center;background:#fff}
+.t7-stats b{display:block;font-family:'Noto Serif Thai',serif;font-size:1.6rem;color:var(--t7-brand)}
+.t7-stats span{font-size:.85rem;color:var(--t7-muted)}
+.t7-title{font-family:'Noto Serif Thai',serif;font-weight:600;font-size:clamp(1.4rem,2.6vw,2rem);text-align:center;color:var(--t7-ink);margin-top:44px;line-height:1.4}
+.t7-sub{text-align:center;color:var(--t7-muted);max-width:640px;margin:8px auto 30px}
+.t7-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
+.t7-card{background:#fff;border:1px solid var(--t7-line);border-radius:14px;overflow:hidden;transition:transform .2s,box-shadow .2s}
+.t7-card:hover{transform:translateY(-4px);box-shadow:0 16px 32px rgba(28,22,69,.10)}
+.t7-card-top{height:110px;position:relative}
+.t7-ico{position:absolute;left:18px;bottom:-22px;width:46px;height:46px;border-radius:12px;background:#fff;display:grid;place-items:center;box-shadow:0 6px 16px rgba(28,22,69,.15)}
+.t7-card-body{padding:32px 20px 20px;line-height:1.7}
+.t7-card-name{font-family:'Noto Serif Thai',serif;font-size:1.08rem;font-weight:600;color:var(--t7-ink)}
+.t7-muted{color:var(--t7-muted);font-size:.88rem}
+.t7-price{font-size:1.2rem;font-weight:700;color:var(--t7-ink);margin-top:6px}
+.t7-ok{display:inline-block;background:#DCFCE7;color:#166534;border-radius:999px;padding:1px 10px;font-size:.76rem;font-weight:600}
+.t7-more{display:inline-block;margin-top:10px;color:var(--t7-brand) !important;font-weight:600;font-size:.9rem;text-decoration:none !important}
+.t7-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
+.t7-step{background:var(--t7-soft);border-radius:14px;padding:26px 22px}
+.t7-step i{font-style:normal;width:40px;height:40px;border-radius:50%;background:#fff;color:var(--t7-brand);font-weight:700;display:grid;place-items:center;margin-bottom:12px}
+.t7-step b{display:block;font-family:'Noto Serif Thai',serif;font-size:1.05rem;color:var(--t7-ink);margin-bottom:4px}
+.t7-step span{color:var(--t7-muted);font-size:.9rem}
+.t7-foot{margin-top:48px;background:#16113A;color:#CFCBE6;border-radius:20px;padding:34px 28px;display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap;font-size:.86rem}
+.t7-foot .t7-logo{align-items:flex-start}
+.t7-foot .t7-logo b{color:#fff}
+.t7-foot a{color:#CFCBE6 !important;text-decoration:none !important;margin-right:18px}
+.t7-foot a:hover{color:#fff !important}
+@media (max-width:920px){.t7-links{display:none}.t7-nav{grid-template-columns:auto 1fr}.t7-logo{align-items:flex-start}
+  .t7-grid,.t7-steps,.t7-stats{grid-template-columns:1fr 1fr}}
+@media (max-width:600px){.t7-grid,.t7-steps{grid-template-columns:1fr}.t7-user{display:none}}
+</style>
+"""
+
+DOC_ICON = ('<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#4B2FD6" stroke-width="2" '
+            'stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="7" r="4"/>'
+            '<path d="M2 21v-1a6 6 0 0 1 12 0v1"/><path d="M16 11l2 2 4-4"/></svg>')
+CARD_COLORS = [('#CFC6FF', '#7B61FF'), ('#BDE7F0', '#3C9DB8'), ('#FAD7E4', '#C9577F'),
+               ('#FCE3C2', '#E08A2E'), ('#CDEFD8', '#2E9E62'), ('#D9DCEB', '#4A5385')]
+
+
+def _a(href: str, label: str, cls: str) -> str:
+    return f'<a class="t7-btn {cls}" href="{hesc(href)}" target="_self">{hesc(label)}</a>'
+
+
+def render_topnav(ctx: dict | None) -> None:
+    w = WEBSITE_URL
+    links = ''.join(f'<a href="{w}/{h}" target="_self">{t}</a>' for t, h in [
+        ('ผู้รับบริการ', '#care'), ('คลินิกและโรงพยาบาล', '#partners:0'),
+        ('แพทย์', '#partners:1'), ('ร้านยา', '#partners:2')])
+    if ctx:
+        right = f'<span class="t7-user">{hesc(ctx["full_name"])}</span>' + _a('/portal', 'พื้นที่ทำงานของฉัน',
+                                                                              't7-btn-primary')
+    else:
+        right = ('<a class="t7-link" href="/login" target="_self">เข้าสู่ระบบ</a>'
+                 + _a('/login?tab=register', 'ลงทะเบียน', 't7-btn-primary'))
+    st.markdown(f'<div class="t7-nav"><div class="t7-links">{links}</div>'
+                f'<a class="t7-logo" href="{w}/" target="_self"><b>Tele<span>seven</span></b>'
+                f'<small>HEALTH@7/24</small></a><div class="t7-act">{right}</div></div>',
+                unsafe_allow_html=True)
+
+
 def page_home() -> None:
-    st.title('Telemed Marketplace')
-    st.caption('แพลตฟอร์มนัดหมายและปรึกษาออนไลน์ สำหรับคลินิก แพทย์อิสระ และร้านยา · เวชระเบียนเก็บใน OpenMRS')
+    ctx = st.session_state.get('ctx')
+    show_flash()
     with db_session() as db:
         counts = dict(db.execute(select(Tenant.type, func.count()).where(Tenant.status == 'ACTIVE')
                                  .group_by(Tenant.type)).all())
         offers = db.execute(
-            select(User.full_name, Provider.specialty, Tenant.name, ProviderTenant.price)
+            select(Provider.id, User.full_name, Provider.specialty, Provider.license_verified,
+                   Tenant.name, ProviderTenant.price)
             .join(Provider, Provider.id == ProviderTenant.provider_id)
             .join(User, User.id == Provider.user_id)
             .join(Tenant, Tenant.id == ProviderTenant.tenant_id)
             .where(Tenant.status == 'ACTIVE', ProviderTenant.status == 'ACTIVE')
+            .order_by(ProviderTenant.price)
         ).all()
-    online, info = omrs_online()
-    c = st.columns(4)
-    c[0].metric('คลินิก', counts.get('CLINIC', 0))
-    c[1].metric('แพทย์อิสระ', counts.get('SOLO_DOCTOR', 0))
-    c[2].metric('ร้านยา', counts.get('PHARMACY', 0))
-    c[3].metric('OpenMRS', 'เชื่อมต่อแล้ว' if online else ('ยังไม่เชื่อมต่อ' if OPENMRS_ENABLED else 'ปิดใช้งาน'))
-    if not online:
-        if OPENMRS_ENABLED:
-            st.warning(f'ยังเชื่อม OpenMRS ไม่ได้: {info} — ส่วน Telemed ใช้งานได้ตามปกติ')
-        else:
-            st.info('ระบบเวชระเบียน OpenMRS ยังไม่เปิดใช้งานบนเซิร์ฟเวอร์นี้ — ส่วน Telemed ใช้งานได้ตามปกติ')
+    n_doctors = len({o[0] for o in offers})
+    portal = ROLE_PORTAL.get(ctx['role']) if ctx else None
 
-    if not st.session_state.get('ctx'):
-        st.page_link(PAGES['login'], label='เข้าสู่ระบบ / สมัครสมาชิก', icon='🔐')
+    if ctx:
+        eyebrow = 'สวัสดี คุณ' + ctx['full_name']
+        ctas = _a('/portal', 'ไปที่พื้นที่ทำงานของฉัน', 't7-btn-light')
+        if portal != 'PHARMACY':
+            ctas += _a('/appointments', 'จองนัด / ตารางนัดหมาย', 't7-btn-ghost')
+        book = '/appointments'
+    else:
+        eyebrow = 'VIRTUAL CARE PLATFORM'
+        ctas = (_a('/login?tab=register&type=patient', 'เริ่มปรึกษาแพทย์', 't7-btn-light')
+                + _a('/login', 'เข้าสู่ระบบ', 't7-btn-ghost'))
+        book = '/login?tab=register&type=patient'
 
-    st.subheader('แพทย์ที่เปิดรับนัด')
-    show_table([{'แพทย์': o.full_name, 'สาขา': o.specialty, 'ที่': o.name, 'ค่าปรึกษา': o.price}
-                for o in offers], 'ยังไม่มีแพทย์เปิดรับนัด')
-
-    if not DEMO_MODE:
-        return
-    st.subheader('ลำดับการทดสอบแบบครบวงจร')
     st.markdown(
-        '1. **admin@platform.demo.th** → แท็บ OpenMRS ตรวจว่าเชื่อมต่อได้\n'
-        '2. **patient@demo.th** → แท็บเวชระเบียน ลงทะเบียนและให้ความยินยอม → ได้เลข OpenMRS ID\n'
-        '3. ใน OpenMRS เปิด chart ผู้ป่วยรายนี้ แล้วเพิ่ม Allergy (เช่น Penicillins)\n'
-        '4. **patient** → จองนัด 2 นัด (แพทย์อิสระ 500 บาท และคลินิกสมิติ 800 บาท)\n'
-        '5. **doctor@demo.th** → ตารางนัดหมาย เช็กอิน → เริ่มตรวจ → ห้องตรวจ ปิดการปรึกษาและสั่งยา\n'
-        '6. ตรวจใน OpenMRS แท็บ Visits ว่ามีบันทึกสรุปการปรึกษา\n'
-        '7. **patient** → ชำระค่ายา → **เภสัชกร** รับ จัดส่ง ส่งถึง\n'
-        '8. **admin** → ปิดยอด → **doctor** (แพทย์อิสระ) ขอโอน → **admin** อนุมัติ'
-    )
-    st.info('ลองสั่ง **ไดอะซีแพม (ยาควบคุม)** ในนัดของคลินิก: ห้องยาในเครือไม่มีสิทธิ์จ่าย ระบบจะส่งไปร้านเครือข่ายแทน')
-    st.subheader(f'บัญชีทดลอง (รหัสผ่าน {DEMO_PASSWORD})')
-    st.dataframe([{'อีเมล': e, 'บทบาท': r, 'ใช้ทดสอบ': d} for e, r, d in DEMO_ACCOUNTS], hide_index=True)
+        '<div class="t7-hero">'
+        f'<span class="t7-eyebrow">{hesc(eyebrow)}</span>'
+        f'<div class="t7-h1">{BRAND_NAME}</div>'
+        '<p>พบแพทย์ที่ผ่านการตรวจสอบใบอนุญาต นัดหมายและปรึกษาผ่านวิดีโอ รับยาถึงบ้าน '
+        'และดูเวชระเบียนของคุณได้ทุกที่ทุกเวลา ในบัญชีเดียว</p>'
+        f'<div class="t7-ctas">{ctas}</div>'
+        '<div class="t7-note">ไม่ใช่บริการสำหรับเหตุฉุกเฉิน · กรณีฉุกเฉินโทร 1669</div></div>',
+        unsafe_allow_html=True)
 
+    stats = [(counts.get('CLINIC', 0), 'คลินิกในเครือข่าย'), (n_doctors, 'แพทย์ที่เปิดรับนัด'),
+             (counts.get('PHARMACY', 0), 'ร้านยาพาร์ทเนอร์'), ('ทุกราย', 'ตรวจสอบใบอนุญาตก่อนให้บริการ')]
+    st.markdown('<div class="t7-stats">' + ''.join(f'<div><b>{v}</b><span>{lbl}</span></div>' for v, lbl in stats)
+                + '</div>', unsafe_allow_html=True)
+
+    st.markdown('<div class="t7-title">แพทย์ที่เปิดรับนัด</div>'
+                '<div class="t7-sub">เลือกแพทย์และเวลาที่สะดวก ชำระเงินออนไลน์ แล้วพบแพทย์ผ่านวิดีโอ แชท หรือโทรเสียง</div>',
+                unsafe_allow_html=True)
+    if offers:
+        cards = []
+        for i, (_, name, spec, verified, tname, price) in enumerate(offers):
+            c1, c2 = CARD_COLORS[i % len(CARD_COLORS)]
+            badge = '<span class="t7-ok">✓ ตรวจสอบใบอนุญาตแล้ว</span><br>' if verified else ''
+            cards.append(
+                f'<div class="t7-card"><div class="t7-card-top" style="background:linear-gradient(135deg,{c1},{c2})">'
+                f'<span class="t7-ico">{DOC_ICON}</span></div><div class="t7-card-body">'
+                f'<div class="t7-card-name">{hesc(name or "-")}</div>'
+                f'<div class="t7-muted">{hesc(spec or "เวชปฏิบัติทั่วไป")}</div>'
+                f'<div class="t7-muted">🏥 {hesc(tname or "-")}</div>{badge}'
+                f'<div class="t7-price">{baht(price)} <span class="t7-muted">/ ครั้ง</span></div>'
+                f'<a class="t7-more" href="{book}" target="_self">จองนัดแพทย์ท่านนี้ →</a></div></div>')
+        st.markdown('<div class="t7-grid">' + ''.join(cards) + '</div>', unsafe_allow_html=True)
+    else:
+        st.info('ยังไม่มีแพทย์เปิดรับนัด')
+
+    steps = [('เลือกแพทย์และเวลา', 'ดูประวัติแพทย์ ค่าบริการ และเวลาว่าง แล้วจองนัดพร้อมชำระเงินออนไลน์'),
+             ('ปรึกษาผ่านวิดีโอ', 'แพทย์เห็นประวัติแพ้ยาและการรักษาเดิมของคุณ ช่วยให้การวินิจฉัยปลอดภัยยิ่งขึ้น'),
+             ('รับยาถึงบ้าน', 'ใบสั่งยาส่งถึงร้านยาใกล้บ้าน เภสัชกรตรวจสอบและจัดส่ง ติดตามสถานะได้ตลอด')]
+    st.markdown('<div class="t7-title">ใช้งานง่ายใน 3 ขั้นตอน</div><div class="t7-sub">ลงทะเบียนครั้งเดียว '
+                'ใช้บริการได้กับทุกแพทย์และคลินิกในเครือข่าย</div><div class="t7-steps">'
+                + ''.join(f'<div class="t7-step"><i>{n}</i><b>{t}</b><span>{d}</span></div>'
+                          for n, (t, d) in enumerate(steps, 1)) + '</div>', unsafe_allow_html=True)
+
+    if DEMO_MODE and not ctx:
+        st.write('')
+        with st.expander('สำหรับทดสอบระบบ: บัญชีทดลองและลำดับการทดสอบ'):
+            st.markdown(
+                '1. ผู้ดูแลแพลตฟอร์ม → แท็บ OpenMRS ตรวจว่าเชื่อมต่อได้\n'
+                '2. ผู้ป่วย → แท็บเวชระเบียน ลงทะเบียนและให้ความยินยอม → ได้เลข OpenMRS ID\n'
+                '3. ผู้ป่วย → จองนัด 2 นัด (แพทย์อิสระ และคลินิกสมิติ)\n'
+                '4. แพทย์ → ตารางนัดหมาย เช็กอิน → เริ่มตรวจ → ห้องตรวจ ปิดการปรึกษาและสั่งยา\n'
+                '5. ผู้ป่วย → ชำระค่ายา → เภสัชกร รับ จัดส่ง ส่งถึง\n'
+                '6. ผู้ดูแลแพลตฟอร์ม → ปิดยอด → แพทย์อิสระ ขอโอน → ผู้ดูแลแพลตฟอร์ม อนุมัติ')
+            st.caption(f'รหัสผ่านบัญชีทดลองทุกบัญชี: {DEMO_PASSWORD}')
+            st.dataframe([{'อีเมล': e, 'บทบาท': r, 'ใช้ทดสอบ': d} for e, r, d in DEMO_ACCOUNTS], hide_index=True)
+
+    w = WEBSITE_URL
+    year = datetime.now(TZ_TH).year
+    st.markdown(
+        f'<div class="t7-foot"><a class="t7-logo" href="{w}/" target="_self"><b>Tele<span>seven</span></b>'
+        '<small>HEALTH@7/24</small></a><div>'
+        f'<a href="{w}/privacy" target="_self">นโยบายความเป็นส่วนตัว</a>'
+        f'<a href="{w}/terms" target="_self">ข้อกำหนดการใช้บริการ</a>'
+        f'<a href="{w}/#faq" target="_self">คำถามที่พบบ่อย</a></div>'
+        f'<div>© {year} Teleseven · กรณีฉุกเฉินโทร 1669</div></div>',
+        unsafe_allow_html=True)
 
 def do_login(email: str, password: str) -> None:
     ctx = login_user(email, password)
@@ -2155,8 +2307,9 @@ def party_name(db, wallet: Wallet) -> str:
 def admin_portal(ctx: dict) -> None:
     st.title('หลังบ้านแพลตฟอร์ม')
     show_flash()
-    t1, t2, t3, t4, t5, t6 = st.tabs(['ภาพรวม', 'เทนแนนต์และ KYC', 'การเงินและปิดยอด',
-                                      'คำขอโอนเงิน', 'Audit log', 'OpenMRS'])
+    t1, t2, t3, t4, t5, t6, t7, t8 = st.tabs(['ภาพรวม', 'เทนแนนต์และ KYC', 'การเงินและปิดยอด',
+                                              'คำขอโอนเงิน', 'Audit log', 'OpenMRS', 'ใบสมัครพาร์ทเนอร์',
+                                              'เครื่องมือจำลอง'])
 
     with t1:
         with db_session() as db:
@@ -2264,10 +2417,13 @@ def admin_portal(ctx: dict) -> None:
     with t6:
         emr_admin_panel(ctx)
 
+    with t7:
+        render_tools()
+
 
 # ---------------- เครื่องมือจำลอง ----------------
-def page_tools() -> None:
-    st.title('เครื่องมือจำลอง')
+def render_tools() -> None:
+    st.subheader('เครื่องมือจำลอง (สำหรับผู้ดูแลแพลตฟอร์ม)')
     st.caption('ทดลองตรรกะหลักของระบบได้โดยไม่ต้องเข้าสู่ระบบ และไม่บันทึกข้อมูล')
 
     st.subheader('1) Split Engine · เครื่องคิดเลขแบ่งเงิน')
@@ -2386,6 +2542,7 @@ def verify_sso_token(token: str) -> str | None:
 
 
 def handle_sso_login() -> None:
+    """รับการเข้าสู่ระบบจากหน้า Landing (www.teleseven.org) แล้วจำไว้ 7 วัน"""
     token = st.query_params.get('sso')
     if not token:
         return
@@ -2403,78 +2560,75 @@ def handle_sso_login() -> None:
                 if ctx:
                     audit(db, uid, ctx['tenant_id'], 'LOGIN_SSO', 'user', uid)
     if ctx:
-        st.session_state.pop('tenant_switcher', None)
-        st.session_state['ctx'] = ctx
+        gw.start_session(core_ns(), ctx)
     else:
         st.session_state['_flash'] = (False, 'ลิงก์เข้าสู่ระบบหมดอายุหรือไม่ถูกต้อง กรุณาเข้าสู่ระบบอีกครั้ง')
+
+
 def _on_switch() -> None:
     key = st.session_state['tenant_switcher']
     with db_session() as db:
         st.session_state['ctx'] = build_ctx(db, st.session_state['ctx']['user_id'], key)
 
 
-def render_sidebar(ctx: dict | None) -> None:
+def render_sidebar(ctx: dict) -> None:
     with st.sidebar:
-        st.link_button('← กลับหน้าเว็บไซต์ Teleseven', WEBSITE_URL)
+        st.markdown('<div class="t7-side-logo"><b>Tele<span>seven</span></b><small>HEALTH@7/24</small></div>',
+                    unsafe_allow_html=True)
         st.page_link(PAGES['home'], label='หน้าแรก', icon='🏠')
-        if ctx:
-            st.page_link(PAGES['portal'], label='พื้นที่ทำงานของฉัน', icon='🧭')
-            if ROLE_PORTAL.get(ctx['role']) != 'PHARMACY':
-                st.page_link(PAGES['appointments'], label='ตารางนัดหมาย', icon='📅')
-        else:
-            st.page_link(PAGES['login'], label='เข้าสู่ระบบ / สมัครสมาชิก', icon='🔐')
-        st.page_link(PAGES['tools'], label='เครื่องมือจำลอง', icon='🧮')
+        st.page_link(PAGES['portal'], label='พื้นที่ทำงานของฉัน', icon='🧭')
+        if ROLE_PORTAL.get(ctx['role']) != 'PHARMACY':
+            st.page_link(PAGES['appointments'], label='ตารางนัดหมาย', icon='📅')
         st.divider()
-
-        if ctx:
-            st.markdown(f'**{ctx["full_name"]}**')
-            st.caption(f'{ROLE_LABEL.get(ctx["role"], ctx["role"])} · {ctx["tenant_name"]}')
-            if len(ctx['memberships']) > 1:
-                keys = [m['key'] for m in ctx['memberships']]
-                labels = {m['key']: f'{m["tenant_name"]} — {ROLE_LABEL.get(m["role"], m["role"])}'
-                          for m in ctx['memberships']}
-                st.selectbox('สลับบัญชี / เทนแนนต์', keys, index=keys.index(ctx['active_key']),
-                             format_func=labels.get, key='tenant_switcher', on_change=_on_switch)
-            if st.button('ออกจากระบบ'):
-                st.session_state.clear()
-                st.switch_page(PAGES['home'])
-        else:
-            st.caption('เข้าสู่ระบบเพื่อใช้งานส่วนภายใน')
+        st.markdown(f'**{ctx["full_name"]}**')
+        st.caption(f'{ROLE_LABEL.get(ctx["role"], ctx["role"])} · {ctx["tenant_name"]}')
+        if len(ctx['memberships']) > 1:
+            keys = [m['key'] for m in ctx['memberships']]
+            labels = {m['key']: f'{m["tenant_name"]} — {ROLE_LABEL.get(m["role"], m["role"])}'
+                      for m in ctx['memberships']}
+            st.selectbox('สลับบัญชี / เทนแนนต์', keys, index=keys.index(ctx['active_key']),
+                         format_func=labels.get, key='tenant_switcher', on_change=_on_switch)
+        if st.button('ออกจากระบบ'):
+            gw.end_session(core_ns())
+            st.switch_page(PAGES['login'])
         st.divider()
+        st.link_button('← กลับหน้าเว็บไซต์ Teleseven', WEBSITE_URL)
 
-        online, _ = omrs_online()
-        if OPENMRS_ENABLED:
-            st.caption(('🟢' if online else '🔴') + ' OpenMRS: ' + OPENMRS_URL)
-        else:
-            st.caption('⚪ OpenMRS: ปิดใช้งาน')
-
-        is_admin = bool(ctx) and ctx.get('role') == 'SUPER_ADMIN'
+        is_admin = ctx.get('role') == 'SUPER_ADMIN'
+        if is_admin:
+            online, _ = omrs_online()
+            if OPENMRS_ENABLED:
+                st.caption(('🟢' if online else '🔴') + ' OpenMRS: ' + OPENMRS_URL)
+            else:
+                st.caption('⚪ OpenMRS: ปิดใช้งาน')
         if ALLOW_RESET or is_admin:
             with st.expander('เครื่องมือนักพัฒนา'):
                 st.caption('ฐานข้อมูล: ' + ('SQLite · ' + DB_PATH.name if IS_SQLITE else 'PostgreSQL'))
                 st.caption('โหมดทดลอง: ' + ('เปิด' if DEMO_MODE else 'ปิด'))
-                if ALLOW_RESET:
-                    st.caption('ข้อมูลใน OpenMRS จะไม่ถูกลบเมื่อรีเซ็ต')
-                    if st.button('รีเซ็ตข้อมูลทดสอบทั้งหมด'):
-                        reset_database()
-                        st.session_state.clear()
-                        st.switch_page(PAGES['home'])
-
+                if ALLOW_RESET and st.button('รีเซ็ตข้อมูลทดสอบทั้งหมด'):
+                    reset_database()
+                    gw.end_session(core_ns())
+                    st.switch_page(PAGES['home'])
 
 def main() -> None:
     get_db()
     handle_sso_login()
+    gw.restore_session(core_ns())
     PAGES.clear()
     PAGES.update({
-        'home': st.Page(page_home, title='หน้าแรก', icon='🏠', default=True),
+        'home': st.Page(page_home, title=BRAND_NAME, icon='🩺', default=True),
         'login': st.Page(page_login, title='เข้าสู่ระบบ', icon='🔐', url_path='login'),
         'portal': st.Page(page_portal, title='พื้นที่ทำงานของฉัน', icon='🧭', url_path='portal'),
         'appointments': st.Page(page_appointments, title='ตารางนัดหมาย', icon='📅', url_path='appointments'),
-        'tools': st.Page(page_tools, title='เครื่องมือจำลอง', icon='🧮', url_path='tools'),
     })
     page = st.navigation(list(PAGES.values()), position='hidden')
-    render_sidebar(st.session_state.get('ctx'))
+    ctx = st.session_state.get('ctx')
+    st.markdown(BRAND_CSS, unsafe_allow_html=True)
+    if page.url_path != 'login':
+        render_topnav(ctx)
+        if ctx:
+            render_sidebar(ctx)
     page.run()
-
+    gw.flush_cookie_ops(ON_RENDER)
 
 main()
