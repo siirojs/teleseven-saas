@@ -46,12 +46,24 @@ def create_booking_checkout(
 
 
 def verify_checkout_session(session_id: str) -> dict:
-    """ตรวจสอบสถานะการชำระเงินจริงกับเซิร์ฟเวอร์ Stripe"""
+    """ตรวจสอบสถานะการชำระเงินจริงกับเซิร์ฟเวอร์ Stripe และดึงลิงก์ e-Slip"""
     stripe.api_key = os.getenv("STRIPE_SECRET_KEY", "").strip()
-    session = stripe.checkout.Session.retrieve(session_id)
+    session = stripe.checkout.Session.retrieve(
+        session_id,
+        expand=["payment_intent.latest_charge"],
+    )
+
+    receipt_url = None
+    pi = getattr(session, "payment_intent", None)
+    charge = getattr(pi, "latest_charge", None) if pi else None
+    if charge:
+        receipt_url = getattr(charge, "receipt_url", None)
+
     return {
         "paid": session.payment_status == "paid",
         "amount_thb": (session.amount_total or 0) / 100,
         "metadata": session.metadata.to_dict() if session.metadata else {},
         "session_id": session.id,
+        "receipt_url": receipt_url,
     }
+

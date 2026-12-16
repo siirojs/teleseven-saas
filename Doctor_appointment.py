@@ -118,6 +118,12 @@ class ApptDetail(DBase):
     cancel_reason = Column(Text)
     booked_by = Column(String(32))
     created_at = Column(DateTime, default=_now)
+    booked_by = Column(String(32))                              # บรรทัด 119 (เดิม)
+    created_at = Column(DateTime, default=_now)                 # บรรทัด 120 (เดิม)
+    receipt_url = Column(Text)                                  # ← เพิ่มบรรทัด 121 (ลิงก์ e-Slip จาก Stripe)
+    stripe_session_id = Column(String(128), index=True)         # ← เพิ่มบรรทัด 122 (รหัสอ้างอิง Stripe)
+    receipt_no = Column(String(32), unique=True, index=True)    # ← เพิ่มบรรทัด 123 (เลขที่ใบเสร็จทางการ ห้ามซ้ำ)
+    receipt_issued_at = Column(DateTime)                        # ← เพิ่มบรรทัด 124 (วันเวลาที่ออกใบเสร็จ PDF)
 
 
 class ApptHistory(DBase):
@@ -156,6 +162,49 @@ class DoctorBlock(DBase):
     created_by = Column(String(32))
     created_at = Column(DateTime, default=_now)
 
+class ReceiptCounter(DBase):
+    """ตารางคุมเลขรันใบเสร็จแยกตามเดือน (YYYYMM) ป้องกันเลขซ้ำเมื่อมีผู้ใช้พร้อมกัน"""
+    __tablename__ = 'receipt_counters'
+    period = Column(String(6), primary_key=True)          # เช่น '202612'
+    last_seq = Column(Integer, nullable=False, default=0)
+
+
+def issue_receipt_no(db, appt_id: str, prefix: str = 'RCP') -> str:
+    """
+    ออกเลขที่ใบเสร็จแบบ Running Number รูปแบบ RCP-YYYYMM-0001 (ตามเวลาไทย UTC+7)
+    - ถ้าเคสนี้ออกเลขไปแล้ว จะคืนเลขเดิมทันที (ไม่รันเลขซ้ำ)
+    - ใช้ Row Lock + Savepoint กัน Race Condition ทั้งบน PostgreSQL และ SQLite
+    """
+    detail = get_detail(db, appt_id)
+    if detail.receipt_no:
+        return detail.receipt_no
+
+    th_now = datetime.now(timezone(timedelta(hours=7)))
+    period = th_now.strftime('%Y%m')  # หากต้องการปี พ.ศ. เปลี่ยนเป็น f'{th_now.year + 543}{th_now.month:02d}'
+
+    counter = db.execute(
+        select(ReceiptCounter).where(ReceiptCounter.period == period).with_for_update()
+    ).scalar_one_or_none()
+
+    if counter is None:
+        try:
+            with db.begin_nested():
+                counter = ReceiptCounter(period=period, last_seq=0)
+                db.add(counter)
+                db.flush()
+        except IntegrityError:
+            pass
+        counter = db.execute(
+            select(ReceiptCounter).where(ReceiptCounter.period == period).with_for_update()
+        ).scalar_one()
+
+    counter.last_seq += 1
+    receipt_no = f'{prefix}-{period}-{counter.last_seq:04d}'
+
+    detail.receipt_no = receipt_no
+    detail.receipt_issued_at = _now()
+    db.flush()
+    return receipt_no
 
 def ensure_tables(core) -> None:
     core.get_db()   # app.py สร้างตารางของไฟล์นี้ให้แล้วใน get_db() (ทำครั้งเดียวต่อการเปิดเซิร์ฟเวอร์)
@@ -336,7 +385,8 @@ def load_rows(db, core, start_utc: datetime, end_utc: datetime, tenant_id: str |
     pu = aliased(core.User)
     du = aliased(core.User)
     q = (select(a_model, pu.full_name.label('patient_name'), du.full_name.label('doctor_name'),
-                core.Tenant.name.label('tenant_name'))
+                                core.Tenant.name.label('tenant_name'),
+                core.Provider.license_no.label('doctor_license'))
          .join(core.Patient, core.Patient.id == a_model.patient_id)
          .join(pu, pu.id == core.Patient.user_id)
          .join(core.Provider, core.Provider.id == a_model.provider_id)
@@ -363,7 +413,7 @@ def load_rows(db, core, start_utc: datetime, end_utc: datetime, tenant_id: str |
             select(core.EmrPatientLink).where(core.EmrPatientLink.patient_id.in_(patient_ids))).scalars()
             if lk.openmrs_identifier}
     rows = []
-    for appt, patient_name, doctor_name, tenant_name in result:
+    for appt, patient_name, doctor_name, tenant_name, doctor_license in result:
         d = details.get(appt.id)
         local = core.to_th(appt.starts_at)
         visit = d.visit_type if d else None
@@ -380,7 +430,14 @@ def load_rows(db, core, start_utc: datetime, end_utc: datetime, tenant_id: str |
             'price': appt.price or 0.0, 'symptoms': appt.symptoms or '', 'diagnosis': appt.diagnosis or '',
             'note': (d.note if d else '') or '', 'reschedule_count': (d.reschedule_count if d else 0) or 0,
             'confirmed': bool(d.patient_confirmed) if d else False,
+            'doctor_license': doctor_license or '-',
+            'receipt_url': (d.receipt_url if d else '') or '',
+            'stripe_session_id': (d.stripe_session_id if d else '') or '',
+            'receipt_no': (d.receipt_no if d else '') or '',
+            'receipt_issued_at': d.receipt_issued_at if d else None,
         })
+
+    
     return rows
 
 
@@ -445,13 +502,14 @@ def refund_consult(db, core, appt) -> float:
 
 
 def book(core, ctx, patient_user_id: str, pt_id: str, day: date, hhmm: str, mode: str,
-         visit_type: str, symptoms: str, phone: str) -> tuple[bool, str]:
+         visit_type: str, symptoms: str, phone: str,
+         receipt_url: str | None = None, stripe_session_id: str | None = None) -> tuple[bool, str]:
     try:
         with core.db_session() as db:
             pt = db.get(core.ProviderTenant, pt_id)
             if pt is None:
                 return False, 'ไม่พบแพทย์ที่เลือก'
-            
+
             slots = availability(db, core, pt.provider_id, pt.tenant_id, day, day).get(day, [])
             if not any(s['time'] == hhmm and s['state'] == 'FREE' for s in slots):
                 return False, 'ช่วงเวลานี้ไม่ว่างแล้ว กรุณาเลือกเวลาใหม่'
@@ -459,15 +517,24 @@ def book(core, ctx, patient_user_id: str, pt_id: str, day: date, hhmm: str, mode
             ok, msg, appt_id = core.book_and_pay(db, {'user_id': patient_user_id}, pt_id, starts, mode, symptoms)
             if not ok:
                 return False, msg
-            db.add(ApptDetail(appointment_id=appt_id, visit_type=visit_type, contact_phone=(phone or '')[:32],
-                              flow_status='', patient_confirmed=False, reschedule_count=0,
-                              booked_by=ctx['user_id']))
+            db.add(ApptDetail(
+                appointment_id=appt_id,
+                visit_type=visit_type,
+                contact_phone=(phone or '')[:32],
+                flow_status='',
+                patient_confirmed=False,
+                reschedule_count=0,
+                booked_by=ctx['user_id'],
+                receipt_url=receipt_url,
+                stripe_session_id=stripe_session_id,
+            ))
             add_history(db, appt_id, 'BOOKED', '', 'CONFIRMED', ctx['user_id'])
             if ctx['user_id'] != patient_user_id:
                 core.audit(db, ctx['user_id'], pt.tenant_id, 'BOOK_ON_BEHALF', 'appointment', appt_id)
     except IntegrityError:
         return False, 'ช่วงเวลานี้เพิ่งถูกจองไปเมื่อสักครู่ กรุณาเลือกเวลาใหม่'
     return True, msg
+
 
 
 def act_flow(core, ctx, appt_id: str, action: str) -> tuple[bool, str]:
@@ -909,6 +976,8 @@ def render_my_appointments(core, ctx, scope, key: str) -> None:
             st.caption(f'{r["doctor_name"]} · {r["tenant_name"]} · {r["mode_label"]} · {r["visit_label"]} · '
                        f'HN {r["hn"]} · ค่าปรึกษา {core.baht(r["price"])}'
                        + (f' · เลื่อนนัดแล้ว {r["reschedule_count"]} ครั้ง' if r['reschedule_count'] else ''))
+            if r.get('receipt_url'):
+                st.link_button('📄 พิมพ์หลักฐานการชำระเงิน (e-Slip)', r['receipt_url'])
             if r['code'] != 'CONFIRMED':
                 st.info('คลินิกเช็กอินแล้ว กรุณารอแพทย์เรียกเข้าห้องตรวจ')
                 continue
@@ -936,6 +1005,32 @@ def render_my_appointments(core, ctx, scope, key: str) -> None:
                        'ผู้ให้บริการ': r['tenant_name'], 'ประเภท': r['visit_label'],
                        'สถานะ': STATUS[r['code']][3] + ' ' + STATUS[r['code']][0],
                        'ผลวินิจฉัย': r['diagnosis'] or '-'} for r in past], hide_index=True)
+        completed_docs = [r for r in past if r['code'] == 'COMPLETED' and (r.get('receipt_no') or r.get('receipt_url'))]
+        if completed_docs:
+            try:
+                from receipt_pdf import generate_medical_receipt_pdf
+            except ImportError:
+                generate_medical_receipt_pdf = None
+            st.markdown('#### เอกสารการเงิน / ใบเสร็จรับเงิน (สำหรับเบิกประกันหรือประกันสังคม)')
+            for r in completed_docs:
+                with st.container(border=True):
+                    c_info, c_btn1, c_btn2 = st.columns([3, 1.5, 1.8])
+                    c_info.markdown(
+                        f"**{th_date(r['date'])} · {r['time']} น.** — {r['doctor_name']}<br>"
+                        f"ยอดชำระ {core.baht(r['price'])} · เลขที่ใบเสร็จ: `{r['receipt_no'] or 'รอออกเอกสาร'}`",
+                        unsafe_allow_html=True,
+                    )
+                    if r.get('receipt_url'):
+                        c_btn1.link_button('📄 e-Slip (Stripe)', r['receipt_url'])
+                    if r.get('receipt_no') and generate_medical_receipt_pdf is not None:
+                        pdf_bytes = generate_medical_receipt_pdf(r)
+                        c_btn2.download_button(
+                            '📥 ใบเสร็จ PDF',
+                            data=pdf_bytes,
+                            file_name=f"Receipt_{r['receipt_no']}.pdf",
+                            mime='application/pdf',
+                            key=f"{key}_pdf_{r['id']}",
+                        )
     else:
         st.caption('ยังไม่มีประวัติ')
 
@@ -1039,6 +1134,19 @@ def _action_panel(core, ctx, scope, rows: list[dict], key: str) -> None:
     st.markdown(f'<div class="da-card">{pill(r["code"])} &nbsp; <b>{esc(r["patient_name"])}</b> · HN {esc(r["hn"])} · '
                 f'☎ {esc(r["phone"]) or "-"}<br>{esc(r["visit_label"])} · {esc(r["mode_label"])} · '
                 f'{esc(r["doctor_name"])}<br>อาการ: {esc(r["symptoms"]) or "-"}</div>', unsafe_allow_html=True)
+    if scope['kind'] == 'DOCTOR' and r['provider_id'] in scope['provider_ids']:
+        with core.db_session() as db:
+            pay = db.execute(select(core.Payment).where(
+                core.Payment.appointment_id == r['id'],
+                core.Payment.kind == 'CONSULT',
+            )).scalar_one_or_none()
+        if pay:
+            pending_amt = (pay.doctor_amount or 0.0) - (pay.tax_withheld or 0.0)
+            st.info(
+                f"💰 รายได้แพทย์สำหรับนัดนี้: {core.baht(pay.doctor_amount or 0.0)} "
+                f"(หัก ณ ที่จ่าย {core.baht(pay.tax_withheld or 0.0)} · เข้า Pending {core.baht(pending_amt)})"
+            )
+
     buttons = []
     if r['code'] == 'CONFIRMED':
         if not r['confirmed']:
@@ -1186,14 +1294,42 @@ def render_overview(core, ctx, scope, key: str) -> None:
         g2.markdown('**นัดหมายแยกตามประเภทบริการ**')
         _chart(g2, bars.properties(height=300))
 
+        pay_map = {}
+    if rows and scope['kind'] in ('DOCTOR', 'PLATFORM'):
+        appt_ids = [r['id'] for r in rows]
+        with core.db_session() as db:
+            pays = db.execute(select(core.Payment).where(
+                core.Payment.appointment_id.in_(appt_ids),
+                core.Payment.kind == 'CONSULT',
+            )).scalars().all()
+            pay_map = {p.appointment_id: p for p in pays}
+
     def table(items: list[dict]) -> list[dict]:
         out = []
         for r in items:
             phone = mask_phone(r['phone']) if scope['kind'] == 'PLATFORM' else r['phone']
-            out.append({'วันที่': th_date(r['date']), 'เวลา': r['time'], 'ผู้ป่วย': r['patient_name'], 'HN': r['hn'],
-                        'แพทย์': r['doctor_name'], 'ผู้ให้บริการ': r['tenant_name'], 'ประเภท': r['visit_label'],
-                        'ช่องทาง': r['mode_label'], 'สถานะ': STATUS[r['code']][3] + ' ' + STATUS[r['code']][0],
-                        'เบอร์โทร': phone, 'หมายเหตุ': r['note']})
+            row = {'วันที่': th_date(r['date']), 'เวลา': r['time'], 'ผู้ป่วย': r['patient_name'], 'HN': r['hn'],
+                   'แพทย์': r['doctor_name'], 'ผู้ให้บริการ': r['tenant_name'], 'ประเภท': r['visit_label'],
+                   'ช่องทาง': r['mode_label'], 'สถานะ': STATUS[r['code']][3] + ' ' + STATUS[r['code']][0],
+                   'เบอร์โทร': phone, 'หมายเหตุ': r['note']}
+            p = pay_map.get(r['id'])
+            if scope['kind'] == 'DOCTOR' and r['provider_id'] in scope['provider_ids']:
+                doc_amt = (p.doctor_amount or 0.0) if p else 0.0
+                tax_amt = (p.tax_withheld or 0.0) if p else 0.0
+                row['รายได้แพทย์'] = core.baht(doc_amt) if p else '-'
+                row['เข้า Pending'] = core.baht(doc_amt - tax_amt) if p else '-'
+            elif scope['kind'] == 'PLATFORM':
+                gross = (p.gross_amount or 0.0) if p else 0.0
+                doc_amt = (p.doctor_amount or 0.0) if p else 0.0
+                tax_amt = (p.tax_withheld or 0.0) if p else 0.0
+                clinic_amt = (p.clinic_amount or 0.0) if p else 0.0
+                plat_amt = max(gross - doc_amt - clinic_amt, 0.0)
+                row['ยอดชำระ'] = core.baht(gross) if p else '-'
+                row['รายได้แพทย์'] = core.baht(doc_amt) if p else '-'
+                row['หัก ณ ที่จ่าย'] = core.baht(tax_amt) if p else '-'
+                row['ส่วนแบ่งคลินิก'] = core.baht(clinic_amt) if p else '-'
+                row['ส่วนแบ่งแพลตฟอร์ม'] = core.baht(plat_amt) if p else '-'
+            out.append(row)
         return out
 
     active = [r for r in rows if r['code'] in ACTIVE]
@@ -1307,12 +1443,10 @@ def handle_stripe_return(core) -> None:
     session_id = st.query_params.get('session_id')
     if not pay_state:
         return
-
     if pay_state == 'cancel':
         st.info('คุณได้ยกเลิกการชำระเงิน สามารถเลือกเวลาและทำรายการใหม่ได้ทุกเมื่อครับ')
         st.query_params.clear()
         return
-
     if pay_state == 'success' and session_id:
         ref_key = session_id[-60:]  # เก็บ 60 ตัวท้ายไว้เช็กกันบันทึกซ้ำใน ApptHistory
         with core.db_session() as db:
@@ -1326,29 +1460,29 @@ def handle_stripe_return(core) -> None:
             st.success('ชำระเงินและยืนยันนัดหมายเรียบร้อยแล้วครับ')
             st.query_params.clear()
             return
-
         try:
             res = verify_checkout_session(session_id)
         except Exception as exc:
             st.error(f'ตรวจสอบยอดชำระจาก Stripe ไม่สำเร็จ: {exc}')
             return
-
         if not res['paid']:
             st.warning('ระบบกำลังรอการยืนยันยอดชำระจาก Stripe กรุณารอสักครู่แล้วรีเฟรชหน้านี้ครับ')
             return
-
         m = res['metadata']
+        day_obj = date.fromisoformat(m['day'])
         ok, msg = book(
             core,
             {'user_id': m.get('booked_by') or m['patient_user_id']},
             m['patient_user_id'],
             m['pt_id'],
-            date.fromisoformat(m['day']),
+            day_obj,
             m['hhmm'],
             m['mode'],
             m['visit_type'],
             m.get('symptoms', ''),
             m.get('phone', ''),
+            receipt_url=res.get('receipt_url'),
+            stripe_session_id=session_id,
         )
         if ok:
             # บันทึกประวัติ Stripe Session ID กันการบันทึกซ้ำหากคนไข้รีเฟรช
@@ -1363,8 +1497,12 @@ def handle_stripe_return(core) -> None:
                     add_history(db, latest_id, 'STRIPE_PAID', f"{res['amount_thb']:.2f}", ref_key, m['patient_user_id'])
                 for k in ('bk', 'bk_portal', 'bkstaff'):
                     _reset_pick(k)
-
-            st.success(f'ชำระเงินสำเร็จ {core.baht(res["amount_thb"])} และยืนยันนัดหมายเรียบร้อยแล้ว! ({msg})')
+            st.success(
+                f"✅ ชำระเงินสำเร็จ {core.baht(res['amount_thb'])} และยืนยันนัดหมายเรียบร้อยแล้ว\n\n"
+                f"📅 วัน-เวลานัดหมาย: {th_date(day_obj)} เวลา {m['hhmm']} น."
+            )
+            if res.get('receipt_url'):
+                st.link_button('📄 พิมพ์หลักฐานการชำระเงิน (e-Slip)', res['receipt_url'], type='primary')
         else:
             st.error(f'ชำระเงินสำเร็จแล้ว แต่บันทึกนัดไม่สำเร็จ ({msg}) กรุณาติดต่อคลินิกพร้อมรหัสอ้างอิง: {ref_key}')
         st.query_params.clear()

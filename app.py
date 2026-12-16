@@ -824,6 +824,8 @@ def complete_consultation(db, ctx: dict, appt_id: str, diagnosis: str,
         return False, 'ไม่พบนัด หรือนัดนี้ปิดไปแล้ว'
     appt.status = 'COMPLETED'
     appt.diagnosis = (diagnosis or '').strip() or '-'
+    from Doctor_appointment import issue_receipt_no                # ← เพิ่มบรรทัด 827
+    issue_receipt_no(db, appt.id)
     audit(db, ctx['user_id'], appt.tenant_id, 'COMPLETE_CONSULT', 'appointment', appt.id)
     if not items:
         return True, 'ปิดการปรึกษาแล้ว (ไม่มีการสั่งยา)'
