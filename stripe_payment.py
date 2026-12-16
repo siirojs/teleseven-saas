@@ -52,6 +52,6 @@ def verify_checkout_session(session_id: str) -> dict:
     return {
         "paid": session.payment_status == "paid",
         "amount_thb": (session.amount_total or 0) / 100,
-        "metadata": dict(session.metadata or {}),
+        "metadata": session.metadata.to_dict() if session.metadata else {},
         "session_id": session.id,
     }
