@@ -55,7 +55,8 @@ from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 import Doctor_appointment as da
 
-st.set_page_config(page_title='Telemed Marketplace', page_icon='🩺', layout='wide')
+st.set_page_config(page_title='Teleseven: Health@7/24', page_icon='🩺', layout='wide')
+
 
 # =============================================================================
 # 1. ตั้งค่าระบบ
@@ -98,6 +99,10 @@ OMRS_FHIR = OPENMRS_URL + '/ws/fhir2/R4'
 OMRS_TIMEOUT = (3, 20)
 CIEL_TEXT_NOTE = '162169' + 'A' * 30
 OMRS_GENDERS = {'M': 'ชาย', 'F': 'หญิง', 'O': 'อื่น ๆ'}
+# ผู้ป่วยต้องมีเวชระเบียน OpenMRS และให้ความยินยอม (PDPA มาตรา 26) ก่อนจองนัด
+REQUIRE_EMR = env_flag('REQUIRE_EMR_BEFORE_BOOKING', True)
+OMRS_DOWN_CODES = {502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 530}
+
 
 # =============================================================================
 # 2. ความปลอดภัย (รหัสผ่าน PBKDF2-SHA256)
@@ -1014,25 +1019,31 @@ def update_fulfillment_mode(db, ctx: dict, tenant_id: str, mode: str) -> tuple[b
 class OpenMRSError(Exception):
     pass
 
-
 def omrs_call(method: str, url: str, **kwargs) -> dict:
     if not OPENMRS_ENABLED:
-        raise OpenMRSError('ยังไม่ได้เปิดใช้การเชื่อมต่อ OpenMRS บนเซิร์ฟเวอร์นี้')
+        raise OpenMRSError('ยังไม่ได้เปิดใช้การเชื่อมต่อระบบเวชระเบียนบนเซิร์ฟเวอร์นี้')
     try:
         resp = requests.request(method, url, auth=(OPENMRS_USER, OPENMRS_PASSWORD), timeout=OMRS_TIMEOUT,
                                 headers={'Accept': 'application/json'}, **kwargs)
+    except requests.Timeout as exc:
+        raise OpenMRSError('ระบบเวชระเบียนตอบช้าเกินไป กรุณาลองใหม่อีกครั้ง') from exc
     except requests.RequestException as exc:
-        raise OpenMRSError(f'เชื่อมต่อ OpenMRS ไม่ได้ ({OPENMRS_URL}): {exc.__class__.__name__}') from exc
+        print('OpenMRS connect error:', exc.__class__.__name__, url)
+        raise OpenMRSError('เชื่อมต่อระบบเวชระเบียนไม่ได้ในขณะนี้ กรุณาลองใหม่ภายหลัง') from exc
     if resp.status_code in (401, 403):
-        raise OpenMRSError('OpenMRS ปฏิเสธสิทธิ์ ตรวจสอบ OPENMRS_USER และ OPENMRS_PASSWORD')
+        raise OpenMRSError('ระบบเวชระเบียนปฏิเสธสิทธิ์ กรุณาแจ้งผู้ดูแลระบบ (ตรวจ OPENMRS_USER / OPENMRS_PASSWORD)')
+    if resp.status_code in OMRS_DOWN_CODES:
+        print('OpenMRS unavailable:', resp.status_code, resp.text[:300])
+        raise OpenMRSError('ระบบเวชระเบียน (OpenMRS) ไม่พร้อมใช้งานชั่วคราว กรุณาลองใหม่ภายหลัง')
     if resp.status_code >= 400:
-        raise OpenMRSError(f'OpenMRS ตอบกลับ {resp.status_code}: {resp.text[:300]}')
+        print('OpenMRS error:', resp.status_code, resp.text[:300])
+        raise OpenMRSError(f'ระบบเวชระเบียนตอบกลับข้อผิดพลาด (รหัส {resp.status_code})')
     if not resp.content:
         return {}
     try:
         return resp.json()
     except ValueError as exc:
-        raise OpenMRSError('OpenMRS ไม่ได้ตอบกลับเป็น JSON ตรวจสอบค่า OPENMRS_URL') from exc
+        raise OpenMRSError('ระบบเวชระเบียนตอบกลับไม่ถูกต้อง กรุณาแจ้งผู้ดูแลระบบ (ตรวจค่า OPENMRS_URL)') from exc
 
 
 @st.cache_data(ttl=30, show_spinner=False)
@@ -1889,35 +1900,69 @@ def emr_doctor_panel(ctx: dict, appt: Appointment) -> list[dict]:
                    'ข้อมูลจะกลับมาแสดงที่นี่ภายใน 1 นาที')
         return allergies
 
+def emr_registered(db, patient_id: str) -> bool:
+    link = emr_link(db, patient_id)
+    return link is not None and bool(link.openmrs_uuid)
 
-def emr_patient_tab(ctx: dict, patient_id: str) -> None:
-    st.caption('เวชระเบียนหลักเก็บในระบบ OpenMRS ตามมาตรฐาน HL7 FHIR ระบบ Telemed ดึงข้อมูลมาแสดงให้ดูเท่านั้น')
+
+def render_omrs_status(key: str) -> bool:
+    online, info = omrs_online()
+    if online:
+        st.success('🟢 ระบบเวชระเบียน (OpenMRS) พร้อมใช้งาน')
+        return True
+    c1, c2 = st.columns([4, 1])
+    c1.warning('🔴 ระบบเวชระเบียน (OpenMRS) ยังไม่พร้อมใช้งาน: ' + info)
+    if c2.button('ตรวจสถานะใหม่', key=key + '_omrs_chk'):
+        omrs_online.clear()
+        omrs_metadata.clear()
+        st.rerun()
+    return False
+
+
+def emr_gate(ctx: dict, patient_id: str, key: str, default_name: str = '') -> bool:
+    """คืน True เมื่อผู้ป่วยมีเวชระเบียนใน OpenMRS แล้ว ถ้ายังไม่มี จะแสดงขั้นตอนลงทะเบียนแทน"""
     with db_session() as db:
         link = emr_link(db, patient_id)
-    if link is None or not link.consent_at:
-        st.info('ลงทะเบียนเวชระเบียนครั้งเดียว ใช้ได้กับทุกคลินิกและแพทย์บนแพลตฟอร์ม')
-        emr_registration_form(ctx, patient_id, 'pt', ctx['full_name'])
-        return
-    if not link.openmrs_uuid:
-        st.warning('บันทึกข้อมูลและความยินยอมแล้ว แต่ยังส่งเข้า OpenMRS ไม่สำเร็จ')
-        if st.button('ลองส่งอีกครั้ง', key='emr_retry_patient'):
+    if link is not None and link.openmrs_uuid:
+        return True
+    st.markdown('#### ขั้นตอนที่ 1 · ลงทะเบียนเวชระเบียน (OpenMRS)')
+    st.info('ก่อนรับบริการปรึกษาแพทย์ ผู้ป่วยต้องมีเวชระเบียนและให้ความยินยอมในการเก็บข้อมูลสุขภาพ '
+            '(พ.ร.บ.คุ้มครองข้อมูลส่วนบุคคล มาตรา 26) ลงทะเบียนครั้งเดียว ใช้ได้กับทุกแพทย์และคลินิกในเครือข่าย')
+    online = render_omrs_status(key)
+    if link is not None and link.consent_at:
+        st.warning(f'บันทึกข้อมูลของ {link.given_name} {link.family_name} และความยินยอมไว้แล้ว '
+                   'แต่ยังสร้างเวชระเบียนใน OpenMRS ไม่สำเร็จ')
+        if st.button('สร้างเวชระเบียนอีกครั้ง', type='primary', key=key + '_emr_retry', disabled=not online):
             patient_uuid, msg = emr_ensure_patient(patient_id)
             flash(patient_uuid is not None, msg)
+        if not online:
+            st.caption('เมื่อระบบเวชระเบียนกลับมาใช้งานได้ กดปุ่ม "ตรวจสถานะใหม่" แล้วกด "สร้างเวชระเบียนอีกครั้ง"')
+        return False
+    if not online:
+        st.caption('กรอกข้อมูลและให้ความยินยอมไว้ก่อนได้ ระบบจะสร้างเวชระเบียนเมื่อเชื่อมต่อได้')
+    emr_registration_form(ctx, patient_id, key, default_name)
+    return False
+
+
+def emr_patient_tab(ctx: dict, patient_id: str) -> None:
+    st.caption('เวชระเบียนหลักเก็บในระบบ OpenMRS ตามมาตรฐาน HL7 FHIR ระบบ Teleseven ดึงข้อมูลมาแสดงให้ดูเท่านั้น')
+    if not emr_gate(ctx, patient_id, 'emr_tab', ctx['full_name']):
         return
+    with db_session() as db:
+        link = emr_link(db, patient_id)
     c = st.columns(3)
-    c[0].metric('เลขเวชระเบียน', link.openmrs_identifier)
+    c[0].metric('เลขเวชระเบียน (HN)', link.openmrs_identifier)
     c[1].metric('ชื่อในเวชระเบียน', f'{link.given_name} {link.family_name}')
     c[2].metric('ให้ความยินยอมเมื่อ', fmt_dt(link.consent_at))
-    online, info = omrs_online()
-    if not online:
-        st.warning(f'ยังเชื่อม OpenMRS ไม่ได้: {info}')
+    if not render_omrs_status('emr_tab_view'):
+        st.caption('ยังจองนัดได้ตามปกติ แต่จะดูประวัติจาก OpenMRS ได้เมื่อระบบกลับมาใช้งาน')
         return
     try:
         encounters = omrs_encounters(link.openmrs_uuid)
         allergies = omrs_allergies(link.openmrs_uuid)
         meds = omrs_medications(link.openmrs_uuid)
     except OpenMRSError as exc:
-        st.warning(f'อ่านข้อมูลจาก OpenMRS ไม่ได้: {exc}')
+        st.warning(str(exc))
         return
     st.subheader('ประวัติการเข้ารับบริการ')
     show_table(encounters, 'ยังไม่มีประวัติ')
@@ -1984,23 +2029,24 @@ def patient_portal(ctx: dict) -> None:
     with db_session() as db:
         patient_id = get_patient(db, ctx['user_id']).id
         scope = da.build_scope(db, core, ctx)
-        link = emr_link(db, patient_id)
-    t1, t2, t3, t4, t5 = st.tabs(['จองนัดแพทย์', 'นัดหมายของฉัน', 'ใบสั่งยาและออเดอร์ยา',
-                                  'ประวัติการชำระเงิน', 'เวชระเบียน (OpenMRS)'])
-    with t1:
-        if link is None or not link.openmrs_uuid:
-            st.info('แนะนำให้ลงทะเบียนเวชระเบียนที่แท็บ "เวชระเบียน (OpenMRS)" ก่อน '
-                    'เพื่อให้แพทย์เห็นประวัติแพ้ยาและบันทึกผลการรักษาได้ครบถ้วน')
-        da.render_booking(core, ctx, scope, 'bk_portal')
-    with t2:
-        da.render_my_appointments(core, ctx, scope, 'my_portal')
-    with t3:
-        patient_orders(ctx, patient_id)
-    with t4:
-        patient_payments(patient_id)
-    with t5:
+        registered = emr_registered(db, patient_id)
+    if registered or not REQUIRE_EMR:
+        t_book, t_my, t_rx, t_pay, t_emr = st.tabs(['จองนัดแพทย์', 'นัดหมายของฉัน', 'ใบสั่งยาและออเดอร์ยา',
+                                                    'ประวัติการชำระเงิน', 'เวชระเบียน (OpenMRS)'])
+    else:
+        st.warning('เริ่มต้นใช้งาน: กรุณาลงทะเบียนเวชระเบียนที่แท็บ "ขั้นที่ 1" ก่อน จึงจะจองนัดแพทย์ได้')
+        t_emr, t_book, t_my, t_rx, t_pay = st.tabs(['ขั้นที่ 1 · ลงทะเบียนเวชระเบียน', 'ขั้นที่ 2 · จองนัดแพทย์ 🔒',
+                                                    'นัดหมายของฉัน', 'ใบสั่งยาและออเดอร์ยา', 'ประวัติการชำระเงิน'])
+    with t_emr:
         emr_patient_tab(ctx, patient_id)
-
+    with t_book:
+        da.render_booking(core, ctx, scope, 'bk_portal')
+    with t_my:
+        da.render_my_appointments(core, ctx, scope, 'my_portal')
+    with t_rx:
+        patient_orders(ctx, patient_id)
+    with t_pay:
+        patient_payments(patient_id)
 
 def patient_orders(ctx: dict, patient_id: str) -> None:
     with db_session() as db:
@@ -2596,12 +2642,13 @@ def render_sidebar(ctx: dict) -> None:
         st.link_button('← กลับหน้าเว็บไซต์ Teleseven', WEBSITE_URL)
 
         is_admin = ctx.get('role') == 'SUPER_ADMIN'
-        if is_admin:
-            online, _ = omrs_online()
-            if OPENMRS_ENABLED:
-                st.caption(('🟢' if online else '🔴') + ' OpenMRS: ' + OPENMRS_URL)
-            else:
-                st.caption('⚪ OpenMRS: ปิดใช้งาน')
+        online, _ = omrs_online()
+        if not OPENMRS_ENABLED:
+            st.caption('⚪ ระบบเวชระเบียน: ปิดใช้งาน')
+        else:
+            st.caption(('🟢 ระบบเวชระเบียน: พร้อมใช้งาน' if online else '🔴 ระบบเวชระเบียน: ไม่พร้อมใช้งาน')
+                       + (' · ' + OPENMRS_URL if is_admin else ''))
+
         if ALLOW_RESET or is_admin:
             with st.expander('เครื่องมือนักพัฒนา'):
                 st.caption('ฐานข้อมูล: ' + ('SQLite · ' + DB_PATH.name if IS_SQLITE else 'PostgreSQL'))
