@@ -206,8 +206,30 @@ def issue_receipt_no(db, appt_id: str, prefix: str = 'RCP') -> str:
     db.flush()
     return receipt_no
 
+_SCHEMA_MIGRATED = False
+
+
 def ensure_tables(core) -> None:
-    core.get_db()   # app.py สร้างตารางของไฟล์นี้ให้แล้วใน get_db() (ทำครั้งเดียวต่อการเปิดเซิร์ฟเวอร์)
+    global _SCHEMA_MIGRATED
+    core.get_db()
+    if _SCHEMA_MIGRATED:
+        return
+    from sqlalchemy import inspect, text
+    with core.db_session() as db:
+        bind = db.get_bind()
+        cols = {c['name'] for c in inspect(bind).get_columns('appt_details')}
+        alters = [
+            ('receipt_url', 'ALTER TABLE appt_details ADD COLUMN receipt_url TEXT'),
+            ('stripe_session_id', 'ALTER TABLE appt_details ADD COLUMN stripe_session_id VARCHAR(128)'),
+            ('receipt_no', 'ALTER TABLE appt_details ADD COLUMN receipt_no VARCHAR(32)'),
+            ('receipt_issued_at', 'ALTER TABLE appt_details ADD COLUMN receipt_issued_at TIMESTAMP'),
+        ]
+        for col_name, sql in alters:
+            if col_name not in cols:
+                db.execute(text(sql))
+        if 'receipt_no' not in cols:
+            db.execute(text('CREATE UNIQUE INDEX IF NOT EXISTS uq_appt_details_receipt_no ON appt_details(receipt_no)'))
+    _SCHEMA_MIGRATED = True
 
 
 # =============================================================================
