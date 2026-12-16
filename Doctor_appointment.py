@@ -451,13 +451,7 @@ def book(core, ctx, patient_user_id: str, pt_id: str, day: date, hhmm: str, mode
             pt = db.get(core.ProviderTenant, pt_id)
             if pt is None:
                 return False, 'ไม่พบแพทย์ที่เลือก'
-            if getattr(core, 'REQUIRE_EMR', False):
-        name = pmap[patient_user_id].full_name if staff else ctx['full_name']
-        if staff:
-            st.caption('ผู้ป่วยรายนี้ต้องมีเวชระเบียน OpenMRS ก่อนจองนัด เจ้าหน้าที่ลงทะเบียนให้ได้เมื่อผู้ป่วยให้ความยินยอมแล้ว')
-        if not core.emr_gate(ctx, patient_id, key + '_gate', name):
-            st.info('ขั้นตอนที่ 2 · เลือกแพทย์ วัน และเวลา จะเปิดให้ใช้งานหลังลงทะเบียนเวชระเบียนสำเร็จ')
-            return
+            
             slots = availability(db, core, pt.provider_id, pt.tenant_id, day, day).get(day, [])
             if not any(s['time'] == hhmm and s['state'] == 'FREE' for s in slots):
                 return False, 'ช่วงเวลานี้ไม่ว่างแล้ว กรุณาเลือกเวลาใหม่'
@@ -705,7 +699,7 @@ def render_booking(core, ctx, scope, key: str) -> None:
     else:
         patient_user_id, patient_id = ctx['user_id'], scope['patient_id']
 
-        if getattr(core, 'REQUIRE_EMR', False):
+    if getattr(core, 'REQUIRE_EMR', False):
         name = pmap[patient_user_id].full_name if staff else ctx['full_name']
         if staff:
             st.caption('ผู้ป่วยรายนี้ต้องมีเวชระเบียน OpenMRS ก่อนจองนัด เจ้าหน้าที่ลงทะเบียนให้ได้เมื่อผู้ป่วยให้ความยินยอมแล้ว')
