@@ -1818,6 +1818,21 @@ def do_login(email: str, password: str) -> None:
 
 
 def page_login() -> None:
+    if st.query_params.get('tab') == 'register':
+        try:
+            import partner_finance as pf
+            _qp_type = st.query_params.get('type', '')
+            if _qp_type in pf.PARTNER_TYPES:
+                st.title(f"ลงทะเบียน: {pf.PARTNER_TYPES[_qp_type]['label']}")
+                st.page_link(PAGES['login'], label='← กลับไปหน้าเข้าสู่ระบบ')
+                _ctx = pf.render_partner_registration(core_ns(), _qp_type)
+                if _ctx:
+                    gw.start_session(core_ns(), _ctx)
+                    st.switch_page(PAGES['account'])
+                return
+        except Exception as _pf_err:
+            st.error(f'ระบบลงทะเบียนพาร์ทเนอร์ขัดข้องชั่วคราว: {_pf_err}')
+            return
 
     if st.session_state.get('ctx'):
         st.switch_page(PAGES['portal'])
