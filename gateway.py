@@ -13,6 +13,9 @@ import os
 import time
 from typing import Any, Optional
 import partner_finance as pf
+from sqlalchemy.orm import DeclarativeBase
+class GBase(DeclarativeBase):
+    pass
 import streamlit as st
 import streamlit.components.v1 as components
 
