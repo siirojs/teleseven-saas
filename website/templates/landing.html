@@ -672,6 +672,8 @@ footer a:hover{color:#fff}
     if (r.target === 'patient') { msg(q('#f-patient'), ''); openModal('m-patient'); return; }
     var f = q('#f-partner');
     f.reset();
+    window.open('https://teleseven-app.onrender.com/login?tab=register&type=' + encodeURIComponent(r.code), '_blank', 'noopener');
+    return;
     f.elements.reg_type.value = r.code;
     q('#partnerTitle').textContent = 'สมัคร: ' + r.label;
     q('#partnerDesc').textContent = (r.desc ? r.desc + ' · ' : '') + 'ทีมงานจะตรวจสอบข้อมูลและติดต่อกลับภายใน 2 วันทำการ';
