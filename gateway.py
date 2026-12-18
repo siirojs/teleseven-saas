@@ -12,7 +12,7 @@ import json
 import os
 import time
 from typing import Any, Optional
-
+import partner_finance as pf
 import streamlit as st
 import streamlit.components.v1 as components
 
@@ -166,3 +166,68 @@ def flush_cookie_ops(on_render: bool = False) -> None:
 
     html = "<script>" + "\n".join(js_lines) + "</script>"
     components.html(html, height=0, width=0)
+
+def _patient_form(core) -> None:
+    """แบบฟอร์มลงทะเบียนผู้ป่วยทั่วไป"""
+    with st.form("gw_patient_reg"):
+        full_name = st.text_input("ชื่อ-นามสกุล *")
+        email = st.text_input("อีเมล (ใช้เข้าสู่ระบบ) *")
+        c1, c2 = st.columns(2)
+        pw1 = c1.text_input("รหัสผ่าน (อย่างน้อย 8 ตัว) *", type="password")
+        pw2 = c2.text_input("ยืนยันรหัสผ่าน *", type="password")
+        submitted = st.form_submit_button("สร้างบัญชีผู้ป่วย", type="primary")
+
+    if not submitted:
+        return
+
+    email = (email or "").strip().lower()
+    if not full_name.strip() or "@" not in email:
+        st.error("กรุณากรอกชื่อ-นามสกุลและอีเมลให้ถูกต้อง")
+        return
+    if len(pw1 or "") < 8 or pw1 != pw2:
+        st.error("รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร และพิมพ์ยืนยันให้ตรงกัน")
+        return
+
+    from sqlalchemy import select
+    with core.db_session() as db:
+        exists = db.execute(select(core.User).where(core.User.email == email)).scalar_one_or_none()
+        if exists is not None:
+            st.error("อีเมลนี้มีบัญชีอยู่แล้ว กรุณาเข้าสู่ระบบ")
+            return
+        user = core.User(email=email, full_name=full_name.strip(), password_hash=core.hash_password(pw1))
+        db.add(user)
+        db.flush()
+        patient = core.Patient(user_id=user.id)
+        db.add(patient)
+        db.flush()
+        ctx = core.build_ctx(db, user.id, "PATIENT")
+
+    start_session(core, ctx)
+    st.switch_page(core.PAGES["portal"])
+
+
+def _register_view(core) -> None:
+    """หน้าลงทะเบียนผู้ป่วยและพาร์ทเนอร์ทั้ง 9 ประเภท"""
+    type_options = {"patient": "ผู้ป่วยทั่วไป"} | {
+        k: v["label"] for k, v in pf.PARTNER_TYPES.items()
+    }
+    qp_type = st.query_params.get("type", "patient")
+    if qp_type not in type_options:
+        qp_type = "patient"
+
+    keys = list(type_options.keys())
+    code = st.selectbox(
+        "ประเภทบัญชีที่ต้องการลงทะเบียน",
+        keys,
+        index=keys.index(qp_type),
+        format_func=type_options.get,
+        key="gw_reg_type",
+    )
+
+    if code == "patient":
+        _patient_form(core)
+    else:
+        ctx = pf.render_partner_registration(core, code)
+        if ctx:
+            start_session(core, ctx)
+            st.switch_page(core.PAGES["account"])

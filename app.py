@@ -35,6 +35,7 @@ import requests
 from html import escape as hesc
 import streamlit as st
 import gateway as gw
+import partner_finance as pf
 from sqlalchemy import (
     Boolean,
     Column,
@@ -450,8 +451,7 @@ class EmrSyncLog(Mixin, Base):
 # 4. การเชื่อมต่อฐานข้อมูล (ตารางของ app.py + Doctor_appointment.py)
 # =============================================================================
 def _all_metadata() -> list:
-    return [Base.metadata, da.DBase.metadata]
-
+    return [Base.metadata, da.DBase.metadata, gw.GBase.metadata, pf.PBase.metadata]
 
 @st.cache_resource(show_spinner='กำลังเตรียมระบบ...')
 def get_db():
@@ -525,7 +525,10 @@ ROLE_PERMS = {
     'PHARMACY_PHARMACIST': {'pharmacy', 'pharmacy.payout'},
     'SUPER_ADMIN': {'platform', 'platform.finance', 'platform.kyc', 'platform.emr'},
 }
-
+for _role, (_label, _portal) in pf.EXTRA_ROLES.items():
+    ROLE_LABEL[_role] = _label
+    ROLE_PORTAL[_role] = _portal
+    ROLE_PERMS[_role] = {'partner', 'partner.payout'}
 
 def has_perm(ctx: dict, perm: str) -> bool:
     return perm in ROLE_PERMS.get(ctx.get('role', ''), set())
@@ -768,7 +771,6 @@ def get_patient(db, user_id: str) -> Patient:
         db.flush()
     return patient
 
-
 def book_and_pay(db, ctx: dict, pt_id: str, starts_at: datetime, mode: str,
                  symptoms: str) -> tuple[bool, str, str | None]:
     """จองนัดและชำระค่าปรึกษา คืนค่า (สำเร็จ, ข้อความ, appointment_id)"""
@@ -784,13 +786,15 @@ def book_and_pay(db, ctx: dict, pt_id: str, starts_at: datetime, mode: str,
                                                Appointment.status != 'CANCELLED')).first():
         return False, 'ช่วงเวลานี้ถูกจองไปแล้ว กรุณาเลือกเวลาใหม่', None
     patient = get_patient(db, ctx['user_id'])
-    split = calculate_split(gross_amount=pt.price, platform_pct=tenant.share_pct, doctor_share_pct=pt.fee_share_pct)
+    rule = pf.rule_for_tenant(db, tenant)
+    split = calculate_split(gross_amount=pt.price, platform_pct=rule['platform_pct'],
+                            doctor_share_pct=pt.fee_share_pct, tax_withhold_pct=rule['wht_pct'])
 
     appt = Appointment(tenant_id=tenant.id, patient_id=patient.id, provider_id=provider.id, consult_mode=mode,
                        status='CONFIRMED', starts_at=starts_at, price=pt.price, net_amount=split['net_amount'],
                        symptoms=(symptoms or '').strip())
     db.add(appt)
-    db.flush()   # ถ้ามีคนจองช่วงเดียวกันพร้อมกัน ฐานข้อมูลจะโยน IntegrityError ตรงนี้
+    db.flush()
     pay = Payment(kind='CONSULT', tenant_id=tenant.id, patient_id=patient.id, appointment_id=appt.id,
                   gross_amount=split['net_amount'], platform_fee=split['platform_total'],
                   doctor_amount=split['doctor_amount'], clinic_amount=split['clinic_amount'],
@@ -799,15 +803,17 @@ def book_and_pay(db, ctx: dict, pt_id: str, starts_at: datetime, mode: str,
     db.add(pay)
     db.flush()
     db.add(SplitSnapshot(payment_id=pay.id, amounts_json=json.dumps(split),
-                         rules_json=json.dumps({'platform_pct': tenant.share_pct,
+                         rules_json=json.dumps({'platform_pct': rule['platform_pct'],
                                                 'doctor_share_pct': pt.fee_share_pct,
-                                                'tax_withhold_pct': TAX_WITHHOLD_PCT})))
+                                                'tax_withhold_pct': rule['wht_pct'],
+                                                'rule_source': rule['source']}, ensure_ascii=False)))
 
     doctor_wallet = get_wallet(db, 'PROVIDER', provider.id, tenant.id)
     doctor_net = round(split['doctor_amount'] - split['doctor_tax'], 2)
     wallet_move(db, doctor_wallet, 'pending', doctor_net, 'CONSULT_EARNING', f'ค่าปรึกษานัด {appt.id[:8]}', appt.id)
     if split['doctor_tax'] > 0:
-        wallet_move(db, doctor_wallet, 'withheld', split['doctor_tax'], 'TAX_WITHHELD', 'ภาษีหัก ณ ที่จ่าย 3%', appt.id)
+        wallet_move(db, doctor_wallet, 'withheld', split['doctor_tax'], 'TAX_WITHHELD',
+                    f'ภาษีหัก ณ ที่จ่าย {rule["wht_pct"]:g}%', appt.id)
     if split['clinic_amount'] > 0:
         clinic_wallet = get_wallet(db, 'TENANT', tenant.id, tenant.id)
         wallet_move(db, clinic_wallet, 'pending', split['clinic_amount'], 'CLINIC_SHARE',
@@ -868,10 +874,12 @@ def pay_rx_order(db, ctx: dict, order_id: str) -> tuple[bool, str]:
     order = db.get(RxOrder, order_id)
     if order is None or order.status != 'AWAITING_PAYMENT':
         return False, 'ออเดอร์นี้ชำระไปแล้วหรือไม่พร้อมชำระ'
-    commission = 0.0 if order.source == 'OWN' else PHARMACY_COMMISSION_PCT
+        pharmacy = db.get(Pharmacy, order.pharmacy_id)
+    rule = pf.rule_for_tenant(db, db.get(Tenant, pharmacy.tenant_id))
+    commission = 0.0 if order.source == 'OWN' else rule['platform_pct']
     split = calculate_split(gross_amount=order.drug_amount + order.delivery_fee, drug_amount=order.drug_amount,
-                            delivery_fee=order.delivery_fee, platform_pct=0, pharmacy_commission_pct=commission)
-    pharmacy = db.get(Pharmacy, order.pharmacy_id)
+                            delivery_fee=order.delivery_fee, platform_pct=0, pharmacy_commission_pct=commission,
+                            tax_withhold_pct=rule['wht_pct'])
     pay = Payment(kind='DRUG', tenant_id=order.tenant_id, patient_id=order.patient_id, rx_order_id=order.id,
                   gross_amount=split['net_amount'], platform_fee=split['platform_total'],
                   pharmacy_amount=split['pharmacy_amount'], delivery_fee=split['delivery_fee'],
@@ -934,19 +942,20 @@ def pharmacy_action(db, ctx: dict, order_id: str, action: str, reason: str = '')
     audit(db, ctx['user_id'], pharmacy.tenant_id, 'RX_' + action, 'rx_order', order.id, reason or None)
     return True, f'อัปเดตออเดอร์เป็น "{sl(new_status)}" แล้ว'
 
-
 def request_payout(db, ctx: dict, wallet_id: str, amount: float) -> tuple[bool, str]:
     wallet = db.get(Wallet, wallet_id)
     amount = round(float(amount), 2)
-    if wallet is None or amount <= 0 or amount > round(wallet.available, 2):
+    if wallet is None or amount <= 0 or amount > round(wallet.available or 0.0, 2):
         return False, 'ยอดที่ขอโอนไม่ถูกต้อง'
+    ok, why = pf.can_payout(db, wallet, DEMO_MODE)
+    if not ok:
+        return False, why
     wallet_move(db, wallet, 'available', -amount, 'PAYOUT_REQUEST', 'ขอโอนเงินเข้าบัญชี')
     payout = Payout(wallet_id=wallet.id, amount=amount, status='REQUESTED', requested_by=ctx['user_id'])
     db.add(payout)
     db.flush()
     audit(db, ctx['user_id'], wallet.tenant_id, 'PAYOUT_REQUEST', 'payout', payout.id, str(amount))
     return True, f'ส่งคำขอโอน {baht(amount)} แล้ว รอแพลตฟอร์มอนุมัติ'
-
 
 def run_settlement(db, ctx: dict) -> tuple[bool, str]:
     wallets = db.execute(select(Wallet).where(Wallet.pending > 0.004)).scalars().all()
@@ -1459,6 +1468,7 @@ FULFILL_LABEL = {
     'HYBRID': 'Hybrid — ร้านในเครือได้คะแนน priority สูงกว่า แต่ใช้เครือข่ายได้ถ้าร้านในเครือไม่พร้อม',
 }
 TENANT_TYPE_LABEL = {'PLATFORM': 'แพลตฟอร์ม', 'CLINIC': 'คลินิก', 'SOLO_DOCTOR': 'แพทย์อิสระ', 'PHARMACY': 'ร้านยา'}
+TENANT_TYPE_LABEL.update(pf.TENANT_TYPE_LABELS)
 STATUS_LABEL = {
     'CONFIRMED': 'ยืนยันแล้ว', 'COMPLETED': 'ปรึกษาเสร็จ', 'CANCELLED': 'ยกเลิก',
     'NO_SHOW': 'ไม่มาตามนัด', 'CHECKED_IN': 'มาแล้ว · รอตรวจ', 'IN_CONSULT': 'กำลังตรวจ',
@@ -1829,7 +1839,38 @@ def page_login() -> None:
         if submitted:
             do_login(email, password)
     with tabs[-1]:
+    
+        _reg_code = 'patient'
+        try:
+            import partner_finance as pf
+            _reg_opts = {'patient': 'ผู้ป่วยทั่วไป'} | {
+                k: v['label'] for k, v in pf.PARTNER_TYPES.items()
+            }
+            _qp_type = st.query_params.get('type', 'patient')
+            if _qp_type not in _reg_opts:
+                _qp_type = 'patient'
+            _reg_keys = list(_reg_opts.keys())
+            _reg_code = st.selectbox(
+                'ประเภทบัญชีที่ต้องการลงทะเบียน',
+                _reg_keys,
+                index=_reg_keys.index(_qp_type),
+                format_func=_reg_opts.get,
+                key='login_reg_type',
+            )
+        except Exception as _pf_err:
+            print('partner_finance load error:', _pf_err)
+
+        if _reg_code != 'patient':
+            try:
+                _ctx = pf.render_partner_registration(core_ns(), _reg_code)
+                if _ctx:
+                    gw.start_session(core_ns(), _ctx)
+                    st.switch_page(PAGES['account'])
+            except Exception as _pf_err:
+                st.error(f'ระบบลงทะเบียนพาร์ทเนอร์ขัดข้องชั่วคราว: {_pf_err}')
+            return
         with st.form('register_form'):
+
             name = st.text_input('ชื่อ นามสกุล', max_chars=120)
             reg_email = st.text_input('อีเมล', key='reg_email', max_chars=200)
             reg_password = st.text_input('รหัสผ่าน (อย่างน้อย 8 ตัว)', type='password', key='reg_pw')
@@ -2356,10 +2397,10 @@ def party_name(db, wallet: Wallet) -> str:
 def admin_portal(ctx: dict) -> None:
     st.title('หลังบ้านแพลตฟอร์ม')
     show_flash()
-    t1, t2, t3, t4, t5, t6, t7, t8 = st.tabs(['ภาพรวม', 'เทนแนนต์และ KYC', 'การเงินและปิดยอด',
-                                              'คำขอโอนเงิน', 'Audit log', 'OpenMRS', 'ใบสมัครพาร์ทเนอร์',
-                                              'เครื่องมือจำลอง'])
 
+    t1, t2, t3, t4, t5, t6, t7, t8, t9 = st.tabs(['ภาพรวม', 'เทนแนนต์และ KYC', 'การเงินและปิดยอด',
+                                                  'คำขอโอนเงิน', 'Audit log', 'OpenMRS', 'ใบสมัครพาร์ทเนอร์',
+                                                  'เครื่องมือจำลอง', 'บัญชีและการเงินพาร์ทเนอร์'])
     with t1:
         with db_session() as db:
             gmv, revenue, tax = db.execute(
@@ -2469,6 +2510,8 @@ def admin_portal(ctx: dict) -> None:
     with t7:
         render_tools()
 
+    with t9:
+        pf.render_finance_admin(core_ns(), ctx)
 
 # ---------------- เครื่องมือจำลอง ----------------
 def render_tools() -> None:
@@ -2520,18 +2563,24 @@ def render_tools() -> None:
         show_routing(result)
         st.caption('สูตรคะแนน: ระยะทาง 40% · สต็อกพร้อม 30% · priority 20% · ประวัติ SLA 10%')
 
-
 def page_portal() -> None:
     ctx = require_login()
     if not ctx:
         return
     renderers = {'PATIENT': patient_portal, 'DOCTOR': doctor_portal, 'CLINIC': clinic_portal,
-                 'PHARMACY': pharmacy_portal, 'PLATFORM': admin_portal}
+                 'PHARMACY': pharmacy_portal, 'PLATFORM': admin_portal,
+                 'PARTNER': lambda c: pf.render_partner_account(core_ns(), c)}
     renderer = renderers.get(ROLE_PORTAL.get(ctx['role']))
     if renderer is None:
         st.error('บทบาทนี้ยังไม่มีพื้นที่ทำงาน')
         return
     renderer(ctx)
+
+
+def page_account() -> None:
+    ctx = require_login()
+    if ctx:
+        pf.render_partner_account(core_ns(), ctx)
 
 
 def page_appointments() -> None:
@@ -2626,8 +2675,10 @@ def render_sidebar(ctx: dict) -> None:
                     unsafe_allow_html=True)
         st.page_link(PAGES['home'], label='หน้าแรก', icon='🏠')
         st.page_link(PAGES['portal'], label='พื้นที่ทำงานของฉัน', icon='🧭')
-        if ROLE_PORTAL.get(ctx['role']) != 'PHARMACY':
+        if ROLE_PORTAL.get(ctx['role']) not in ('PHARMACY', 'PARTNER'):
             st.page_link(PAGES['appointments'], label='ตารางนัดหมาย', icon='📅')
+        if ctx['role'] in pf.PARTNER_ROLES:
+            st.page_link(PAGES['account'], label='บัญชีและรายได้ของฉัน', icon='💼')
         st.divider()
         st.markdown(f'**{ctx["full_name"]}**')
         st.caption(f'{ROLE_LABEL.get(ctx["role"], ctx["role"])} · {ctx["tenant_name"]}')
@@ -2670,6 +2721,7 @@ def main() -> None:
         'login': st.Page(page_login, title='เข้าสู่ระบบ', icon='🔐', url_path='login'),
         'portal': st.Page(page_portal, title='พื้นที่ทำงานของฉัน', icon='🧭', url_path='portal'),
         'appointments': st.Page(page_appointments, title='ตารางนัดหมาย', icon='📅', url_path='appointments'),
+        'account': st.Page(page_account, title='บัญชีและรายได้ของฉัน', icon='💼', url_path='account'),
     })
     page = st.navigation(list(PAGES.values()), position='hidden')
     ctx = st.session_state.get('ctx')
