@@ -1841,7 +1841,7 @@ def page_login() -> None:
         st.switch_page(PAGES['portal'])
     st.title('เข้าสู่ระบบ')
     show_flash()
-    names = (['บัญชีทดลอง (คลิกเดียว)'] if DEMO_MODE else []) + ['เข้าสู่ระบบ', 'สมัครผู้ป่วยใหม่']
+    names = (['บัญชีทดลอง (คลิกเดียว)'] if DEMO_MODE else []) + ['เข้าสู่ระบบ', 'ลงทะเบียนผู้ป่วยใหม่']
     tabs = st.tabs(names)
     if DEMO_MODE:
         with tabs[0]:
