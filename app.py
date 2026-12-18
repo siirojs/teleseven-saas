@@ -1818,6 +1818,7 @@ def do_login(email: str, password: str) -> None:
 
 
 def page_login() -> None:
+
     if st.session_state.get('ctx'):
         st.switch_page(PAGES['portal'])
     st.title('เข้าสู่ระบบ')
