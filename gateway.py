@@ -234,3 +234,202 @@ def _register_view(core) -> None:
         if ctx:
             start_session(core, ctx)
             st.switch_page(core.PAGES["account"])
+
+# =============================================================================
+# Password Reset (Self-Service Email + Admin One-Time Link, 15-min expiry)
+# =============================================================================
+import base64
+import hashlib
+import hmac
+import os
+import smtplib
+import time
+from email.message import EmailMessage
+
+RESET_TOKEN_TTL = 900  # 15 นาที
+
+
+def _reset_secret() -> str:
+    return os.environ.get("SESSION_SECRET") or "teleseven-dev-secret-change-me"
+
+
+def _app_base_url() -> str:
+    return os.environ.get("APP_BASE_URL", "https://teleseven-app.onrender.com").rstrip("/")
+
+
+def _sign_reset(user_id: str, pw_hash: str, exp: int) -> str:
+    key = f"{_reset_secret()}:{pw_hash}".encode("utf-8")
+    msg = f"{user_id}:{exp}".encode("utf-8")
+    return hmac.new(key, msg, hashlib.sha256).hexdigest()
+
+
+def make_reset_token(user_id: str, pw_hash: str, ttl: int = RESET_TOKEN_TTL) -> str:
+    exp = int(time.time()) + ttl
+    sig = _sign_reset(user_id, pw_hash, exp)
+    raw = f"{user_id}|{exp}|{sig}".encode("utf-8")
+    return base64.urlsafe_b64encode(raw).decode("ascii")
+
+
+def make_reset_link(user_id: str, pw_hash: str) -> str:
+    token = make_reset_token(user_id, pw_hash)
+    return f"{_app_base_url()}/login?tab=reset&token={token}"
+
+
+def verify_reset_token(core, token: str):
+    """คืน (user_id, email) หากโทเคนถูกต้องและยังไม่หมดอายุ มิฉะนั้นคืน (None, None)"""
+    try:
+        raw = base64.urlsafe_b64decode(token.encode("ascii")).decode("utf-8")
+        user_id, exp_s, sig = raw.split("|", 2)
+        exp = int(exp_s)
+    except Exception:
+        return None, None
+    if exp < int(time.time()):
+        return None, None
+
+    from sqlalchemy import select
+    with core.db_session() as db:
+        user = db.execute(select(core.User).where(core.User.id == user_id)).scalar_one_or_none()
+        if user is None:
+            return None, None
+        expected = _sign_reset(user.id, user.password_hash or "", exp)
+        if not hmac.compare_digest(sig, expected):
+            return None, None
+        return user.id, user.email
+
+
+def send_reset_email(to_email: str, reset_link: str) -> tuple[bool, str]:
+    """ส่งอีเมลรีเซ็ตรหัสผ่านผ่าน SMTP (รองรับ Gmail App Password / Brevo / Resend)"""
+    host = os.environ.get("SMTP_HOST", "smtp.gmail.com").strip()
+    port = int(os.environ.get("SMTP_PORT", "587"))
+    user = os.environ.get("SMTP_USER", "").strip()
+    password = os.environ.get("SMTP_PASS", "").strip()
+    sender = os.environ.get("SMTP_FROM", user).strip()
+
+    if not user or not password:
+        return False, "not_configured"
+
+    msg = EmailMessage()
+    msg["Subject"] = "ตั้งรหัสผ่านใหม่ — Teleseven"
+    msg["From"] = sender
+    msg["To"] = to_email
+    msg.set_content(
+        "สวัสดีครับ\n\n"
+        "คุณได้ขอตั้งรหัสผ่านใหม่สำหรับบัญชี Teleseven กรุณาคลิกลิงก์ด้านล่างภายใน 15 นาที:\n"
+        f"{reset_link}\n\n"
+        "หากคุณไม่ได้เป็นผู้ร้องขอ สามารถเพิกเฉยอีเมลฉบับนี้ได้ครับ\n"
+        "— ทีมงาน Teleseven"
+    )
+    try:
+        with smtplib.SMTP(host, port, timeout=15) as server:
+            server.starttls()
+            server.login(user, password)
+            server.send_message(msg)
+        return True, "sent"
+    except Exception as exc:
+        print("SMTP reset email error:", exc)
+        return False, str(exc)
+
+
+def render_reset_password_view(core, token: str) -> None:
+    """หน้าตั้งรหัสผ่านใหม่เมื่อผู้ใช้คลิกลิงก์ (?tab=reset&token=...)"""
+    st.title("ตั้งรหัสผ่านใหม่")
+    st.page_link(core.PAGES["login"], label="← กลับไปหน้าเข้าสู่ระบบ")
+
+    if not token:
+        st.error("ลิงก์ตั้งรหัสผ่านไม่ถูกต้อง กรุณาขอลิงก์ใหม่อีกครั้ง")
+        return
+
+    user_id, email = verify_reset_token(core, token)
+    if not user_id:
+        st.error("ลิงก์นี้หมดอายุแล้ว หรือถูกใช้งานไปแล้ว กรุณาขอลิงก์ตั้งรหัสผ่านใหม่อีกครั้ง")
+        return
+
+    st.info(f"กำลังตั้งรหัสผ่านใหม่สำหรับบัญชี: **{email}**")
+    with st.form("gw_reset_pw_form"):
+        pw1 = st.text_input("รหัสผ่านใหม่ (อย่างน้อย 8 ตัวอักษร) *", type="password")
+        pw2 = st.text_input("ยืนยันรหัสผ่านใหม่ *", type="password")
+        submitted = st.form_submit_button("บันทึกรหัสผ่านใหม่", type="primary")
+
+    if not submitted:
+        return
+    if len(pw1 or "") < 8 or pw1 != pw2:
+        st.error("รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร และพิมพ์ยืนยันให้ตรงกัน")
+        return
+
+    from sqlalchemy import select
+    with core.db_session() as db:
+        user = db.execute(select(core.User).where(core.User.id == user_id)).scalar_one_or_none()
+        if user is None:
+            st.error("ไม่พบบัญชีผู้ใช้")
+            return
+        user.password_hash = core.hash_password(pw1)
+        core.audit(db, user.id, None, "PASSWORD_RESET", "user", user.id, email)
+
+    st.success("เปลี่ยนรหัสผ่านเรียบร้อยแล้ว กรุณาเข้าสู่ระบบด้วยรหัสผ่านใหม่ครับ")
+    st.page_link(core.PAGES["login"], label="ไปที่หน้าเข้าสู่ระบบ")
+
+
+def render_forgot_password_box(core) -> None:
+    """กล่อง 'ลืมรหัสผ่าน?' แสดงใต้ฟอร์มล็อกอิน (Self-Service ทางอีเมล)"""
+    with st.expander("ลืมรหัสผ่าน?"):
+        with st.form("gw_forgot_pw_form"):
+            email = st.text_input("กรอกอีเมลที่ใช้สมัครสมาชิก")
+            go = st.form_submit_button("ส่งลิงก์ตั้งรหัสผ่านใหม่ทางอีเมล")
+
+        if not go:
+            return
+        email = (email or "").strip().lower()
+        if "@" not in email:
+            st.error("กรุณากรอกรูปแบบอีเมลให้ถูกต้อง")
+            return
+
+        from sqlalchemy import select
+        with core.db_session() as db:
+            user = db.execute(select(core.User).where(core.User.email == email)).scalar_one_or_none()
+            link = make_reset_link(user.id, user.password_hash or "") if user is not None else None
+
+        if link:
+            ok, reason = send_reset_email(email, link)
+            if not ok and reason == "not_configured":
+                st.warning("ระบบส่งอีเมลอัตโนมัติยังไม่เปิดใช้งาน กรุณาติดต่อเจ้าหน้าที่เพื่อขอลิงก์ตั้งรหัสผ่านใหม่ครับ")
+                return
+
+        st.success("หากอีเมลนี้อยู่ในระบบ เราได้ส่งลิงก์ตั้งรหัสผ่านใหม่ไปให้แล้ว (ลิงก์หมดอายุใน 15 นาที)")
+
+
+def render_admin_password_reset(core, ctx: dict) -> None:
+    """เครื่องมือสร้างลิงก์ตั้งรหัสผ่านใหม่ (เฉพาะ Platform Admin)"""
+    if ctx.get("role") != "PLATFORM_ADMIN":
+        return
+
+    with st.expander("🔑 สร้างลิงก์ตั้งรหัสผ่านใหม่ให้ผู้ใช้ (กรณีลืมรหัสผ่าน)"):
+        st.caption("ลิงก์มีอายุ 15 นาที และใช้ได้ครั้งเดียว แอดมินจะไม่รู้รหัสผ่านใหม่ของผู้ใช้")
+        with st.form("gw_admin_reset_form"):
+            target_email = st.text_input("อีเมลผู้ใช้ที่ต้องการรีเซ็ต")
+            also_email = st.checkbox("ส่งลิงก์ไปที่อีเมลผู้ใช้ด้วย (หากตั้งค่า SMTP แล้ว)", value=False)
+            go = st.form_submit_button("สร้างลิงก์ตั้งรหัสผ่านใหม่", type="primary")
+
+        if not go:
+            return
+        target_email = (target_email or "").strip().lower()
+        if "@" not in target_email:
+            st.error("กรุณากรอกอีเมลให้ถูกต้อง")
+            return
+
+        from sqlalchemy import select
+        with core.db_session() as db:
+            user = db.execute(select(core.User).where(core.User.email == target_email)).scalar_one_or_none()
+            if user is None:
+                st.error("ไม่พบบัญชีผู้ใช้ที่มีอีเมลนี้ในระบบ")
+                return
+            link = make_reset_link(user.id, user.password_hash or "")
+            core.audit(db, ctx["user_id"], None, "ADMIN_RESET_LINK", "user", user.id, target_email)
+
+        st.success(f"สร้างลิงก์สำหรับ **{target_email}** เรียบร้อย (หมดอายุใน 15 นาที) คัดลอกส่งให้ผู้ใช้ได้เลย:")
+        st.code(link, language="text")
+        if also_email:
+            ok, reason = send_reset_email(target_email, link)
+            if ok:
+                st.info("ส่งอีเมลให้ผู้ใช้เรียบร้อยแล้ว")
+            else:
+                st.warning(f"ยังส่งอีเมลไม่ได้ ({reason}) กรุณาคัดลอกลิงก์ด้านบนส่งให้ผู้ใช้แทน")

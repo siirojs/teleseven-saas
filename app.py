@@ -1833,6 +1833,9 @@ def page_login() -> None:
         except Exception as _pf_err:
             st.error(f'ระบบลงทะเบียนพาร์ทเนอร์ขัดข้องชั่วคราว: {_pf_err}')
             return
+    if st.query_params.get('tab') == 'reset':
+        gw.render_reset_password_view(core_ns(), st.query_params.get('token', ''))
+        return
 
     if st.session_state.get('ctx'):
         st.switch_page(PAGES['portal'])
@@ -1854,9 +1857,10 @@ def page_login() -> None:
             submitted = st.form_submit_button('เข้าสู่ระบบ', type='primary')
         if submitted:
             do_login(email, password)
-    with tabs[-1]:
+            gw.render_forgot_password_box(core_ns())
+        with tabs[-1]:
     
-        _reg_code = 'patient'
+         _reg_code = 'patient'
         try:
             import partner_finance as pf
             _reg_opts = {'patient': 'ผู้ป่วยทั่วไป'} | {
@@ -2528,7 +2532,8 @@ def admin_portal(ctx: dict) -> None:
 
     with t9:
         pf.render_finance_admin(core_ns(), ctx)
-
+        st.divider()
+        gw.render_admin_password_reset(core_ns(), ctx)
 # ---------------- เครื่องมือจำลอง ----------------
 def render_tools() -> None:
     st.subheader('เครื่องมือจำลอง (สำหรับผู้ดูแลแพลตฟอร์ม)')
