@@ -77,7 +77,7 @@ if DATABASE_URL.startswith('postgres://'):
     DATABASE_URL = DATABASE_URL.replace('postgres://', 'postgresql://', 1)
 IS_SQLITE = DATABASE_URL.startswith('sqlite')
 
-DEMO_MODE = env_flag('DEMO_MODE', True)
+DEMO_MODE = env_flag('DEMO_MODE', False)
 ALLOW_RESET = env_flag('ALLOW_RESET', not ON_RENDER)
 DEMO_PASSWORD = os.getenv('DEMO_PASSWORD', 'Demo@1234')
 BRAND_NAME = 'Teleseven: Health@7/24'
@@ -1529,6 +1529,13 @@ def show_table(rows: list[dict], empty_text: str) -> None:
     else:
         st.info(empty_text)
 
+@st.cache_resource
+def _bootstrap_production_admin():
+    try:
+        gw.ensure_super_admin(core_ns())
+    except Exception as exc:
+        print("ensure_super_admin error:", exc)
+    return True
 
 def core_ns() -> types.SimpleNamespace:
     # ส่งฟังก์ชันและโมเดลทั้งหมดของไฟล์นี้ให้ Doctor_appointment.py ใช้ร่วมกัน
@@ -2758,6 +2765,7 @@ def main() -> None:
         'account': st.Page(page_account, title='บัญชีและรายได้ของฉัน', icon='💼', url_path='account'),
         'backoffice': st.Page(page_backoffice, title='ระบบบัญชีและการเงิน', icon='📊', url_path='backoffice'),
     })
+    _bootstrap_production_admin()
     page = st.navigation(list(PAGES.values()), position='hidden')
     ctx = st.session_state.get('ctx')
     st.markdown(BRAND_CSS, unsafe_allow_html=True)

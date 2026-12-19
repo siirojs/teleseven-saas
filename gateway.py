@@ -399,7 +399,7 @@ def render_forgot_password_box(core) -> None:
 
 def render_admin_password_reset(core, ctx: dict) -> None:
     """เครื่องมือสร้างลิงก์ตั้งรหัสผ่านใหม่ (เฉพาะ Platform Admin)"""
-    if ctx.get("role") != "PLATFORM_ADMIN":
+    if ctx.get("role") != "SUPER_ADMIN":
         return
 
     with st.expander("🔑 สร้างลิงก์ตั้งรหัสผ่านใหม่ให้ผู้ใช้ (กรณีลืมรหัสผ่าน)"):
@@ -433,3 +433,62 @@ def render_admin_password_reset(core, ctx: dict) -> None:
                 st.info("ส่งอีเมลให้ผู้ใช้เรียบร้อยแล้ว")
             else:
                 st.warning(f"ยังส่งอีเมลไม่ได้ ({reason}) กรุณาคัดลอกลิงก์ด้านบนส่งให้ผู้ใช้แทน")
+
+# =============================================================================
+# Production Super Admin Bootstrap (Render / AWS Thailand Ready)
+# =============================================================================
+import uuid
+
+
+def ensure_super_admin(core) -> bool:
+    """สร้างหรืออัปเกรดบัญชี SUPER_ADMIN จาก Environment Variables ตอนเปิดระบบ"""
+    email = (os.environ.get("SUPER_ADMIN_EMAIL") or "").strip().lower()
+    password = (os.environ.get("SUPER_ADMIN_PASSWORD") or "").strip()
+    full_name = (os.environ.get("SUPER_ADMIN_NAME") or "Platform Super Admin").strip()
+    force_reset = os.environ.get("SUPER_ADMIN_FORCE_RESET", "0").strip() == "1"
+
+    if not email or not password:
+        return False
+
+    from sqlalchemy import select
+    user_cols = {c.name for c in core.User.__table__.columns}
+
+    with core.db_session() as db:
+        user = db.execute(
+            select(core.User).where(core.User.email == email)
+        ).scalar_one_or_none()
+
+        if user is None:
+            kwargs = {
+                "email": email,
+                "password_hash": core.hash_password(password),
+            }
+            if "id" in user_cols:
+                kwargs["id"] = str(uuid.uuid4())
+            if "role" in user_cols:
+                kwargs["role"] = "SUPER_ADMIN"
+            if "full_name" in user_cols:
+                kwargs["full_name"] = full_name
+            elif "name" in user_cols:
+                kwargs["name"] = full_name
+            if "is_active" in user_cols:
+                kwargs["is_active"] = True
+            if "status" in user_cols:
+                kwargs["status"] = "ACTIVE"
+
+            user = core.User(**kwargs)
+            db.add(user)
+            return True
+
+        # กรณีมีบัญชีอีเมลนี้อยู่แล้ว: อัปเกรดสิทธิ์ให้เป็น SUPER_ADMIN
+        changed = False
+        if "role" in user_cols and getattr(user, "role", None) != "SUPER_ADMIN":
+            user.role = "SUPER_ADMIN"
+            changed = True
+        if "is_active" in user_cols and not getattr(user, "is_active", True):
+            user.is_active = True
+            changed = True
+        if force_reset:
+            user.password_hash = core.hash_password(password)
+            changed = True
+        return changed
