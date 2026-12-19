@@ -1531,11 +1531,74 @@ def show_table(rows: list[dict], empty_text: str) -> None:
 
 @st.cache_resource
 def _bootstrap_production_admin():
+    import uuid
+    email = (os.environ.get("SUPER_ADMIN_EMAIL") or "").strip().lower()
+    password = (os.environ.get("SUPER_ADMIN_PASSWORD") or "").strip()
+    full_name = (os.environ.get("SUPER_ADMIN_NAME") or "Platform Super Admin").strip()
+    force_reset = os.environ.get("SUPER_ADMIN_FORCE_RESET", "0").strip() == "1"
+    if not email or not password:
+        return False
+
     try:
-        gw.ensure_super_admin(core_ns())
+        user_cols = {c.name for c in User.__table__.columns}
+        mem_cols = {c.name for c in Membership.__table__.columns}
+        tenant_cols = {c.name for c in Tenant.__table__.columns}
+
+        with db_session() as db:
+            # 1) สร้างหรืออัปเดต User
+            user = db.execute(select(User).where(User.email == email)).scalar_one_or_none()
+            if user is None:
+                kw = {"email": email, "password_hash": hash_password(password)}
+                if "id" in user_cols:
+                    kw["id"] = str(uuid.uuid4())
+                if "full_name" in user_cols:
+                    kw["full_name"] = full_name
+                if "is_active" in user_cols:
+                    kw["is_active"] = True
+                if "status" in user_cols:
+                    kw["status"] = "ACTIVE"
+                user = User(**kw)
+                db.add(user)
+                db.flush()
+            elif force_reset:
+                user.password_hash = hash_password(password)
+
+            # 2) หา Platform Tenant
+            platform = None
+            if "kind" in tenant_cols:
+                platform = db.execute(select(Tenant).where(Tenant.kind == "PLATFORM")).scalar_one_or_none()
+            if platform is None and "slug" in tenant_cols:
+                platform = db.execute(select(Tenant).where(Tenant.slug == "platform")).scalar_one_or_none()
+            if platform is None:
+                platform = db.execute(select(Tenant)).scalars().first()
+
+            # 3) ผูกสิทธิ์ SUPER_ADMIN ในตาราง Membership
+            if platform is not None:
+                mem = db.execute(
+                    select(Membership).where(
+                        Membership.user_id == user.id,
+                        Membership.tenant_id == platform.id,
+                    )
+                ).scalar_one_or_none()
+                if mem is None:
+                    mkw = {"user_id": user.id, "tenant_id": platform.id, "role": "SUPER_ADMIN"}
+                    if "id" in mem_cols:
+                        mkw["id"] = str(uuid.uuid4())
+                    if "status" in mem_cols:
+                        mkw["status"] = "ACTIVE"
+                    if "is_active" in mem_cols:
+                        mkw["is_active"] = True
+                    db.add(Membership(**mkw))
+                else:
+                    mem.role = "SUPER_ADMIN"
+                    if "status" in mem_cols:
+                        mem.status = "ACTIVE"
+                    if "is_active" in mem_cols:
+                        mem.is_active = True
     except Exception as exc:
         print("ensure_super_admin error:", exc)
     return True
+
 
 def core_ns() -> types.SimpleNamespace:
     # ส่งฟังก์ชันและโมเดลทั้งหมดของไฟล์นี้ให้ Doctor_appointment.py ใช้ร่วมกัน
