@@ -1865,10 +1865,10 @@ def page_login() -> None:
             submitted = st.form_submit_button('เข้าสู่ระบบ', type='primary')
         if submitted:
             do_login(email, password)
-            gw.render_forgot_password_box(core_ns())
-        with tabs[-1]:
+        gw.render_forgot_password_box(core_ns())
+    with tabs[-1]:
     
-         _reg_code = 'patient'
+        _reg_code = 'patient'
         try:
             import partner_finance as pf
             _reg_opts = {'patient': 'ผู้ป่วยทั่วไป'} | {
