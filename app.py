@@ -2710,7 +2710,7 @@ def render_sidebar(ctx: dict) -> None:
         if ctx['role'] in pf.PARTNER_ROLES:
             st.page_link(PAGES['account'], label='บัญชีและรายได้ของฉัน', icon='💼')
             if ctx['role'] == 'SUPER_ADMIN':
-            st.page_link(PAGES['backoffice'], label='ระบบบัญชีและการเงิน', icon='📊')
+                st.page_link(PAGES['backoffice'], label='ระบบบัญชีและการเงิน', icon='📊')
         if ctx['role'] == 'SUPER_ADMIN':    
             st.page_link(PAGES['backoffice'], label='ระบบบัญชีและการเงิน', icon='📊')
         st.divider()
