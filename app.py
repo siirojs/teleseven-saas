@@ -36,6 +36,7 @@ from html import escape as hesc
 import streamlit as st
 import gateway as gw
 import partner_finance as pf
+import accounting as acc
 from sqlalchemy import (
     Boolean,
     Column,
@@ -451,7 +452,7 @@ class EmrSyncLog(Mixin, Base):
 # 4. การเชื่อมต่อฐานข้อมูล (ตารางของ app.py + Doctor_appointment.py)
 # =============================================================================
 def _all_metadata() -> list:
-    return [Base.metadata, da.DBase.metadata, gw.GBase.metadata, pf.PBase.metadata]
+    return [Base.metadata, da.DBase.metadata, gw.GBase.metadata, pf.PBase.metadata, acc.ABase.metadata]
 
 @st.cache_resource(show_spinner='กำลังเตรียมระบบ...')
 def get_db():
@@ -2603,6 +2604,14 @@ def page_account() -> None:
     if ctx:
         pf.render_partner_account(core_ns(), ctx)
 
+def page_backoffice() -> None:
+    ctx = require_login()
+    if not ctx:
+        return
+    if ctx['role'] != 'SUPER_ADMIN':
+        st.error('หน้านี้สำหรับผู้ดูแลแพลตฟอร์มและฝ่ายบัญชีเท่านั้น')
+        return
+    acc.render_backoffice(core_ns(), ctx)
 
 def page_appointments() -> None:
     if not st.session_state.get('ctx') and st.query_params.get('payment') == 'success':
@@ -2700,6 +2709,10 @@ def render_sidebar(ctx: dict) -> None:
             st.page_link(PAGES['appointments'], label='ตารางนัดหมาย', icon='📅')
         if ctx['role'] in pf.PARTNER_ROLES:
             st.page_link(PAGES['account'], label='บัญชีและรายได้ของฉัน', icon='💼')
+            if ctx['role'] == 'SUPER_ADMIN':
+            st.page_link(PAGES['backoffice'], label='ระบบบัญชีและการเงิน', icon='📊')
+        if ctx['role'] == 'SUPER_ADMIN':    
+            st.page_link(PAGES['backoffice'], label='ระบบบัญชีและการเงิน', icon='📊')
         st.divider()
         st.markdown(f'**{ctx["full_name"]}**')
         st.caption(f'{ROLE_LABEL.get(ctx["role"], ctx["role"])} · {ctx["tenant_name"]}')
@@ -2743,6 +2756,7 @@ def main() -> None:
         'portal': st.Page(page_portal, title='พื้นที่ทำงานของฉัน', icon='🧭', url_path='portal'),
         'appointments': st.Page(page_appointments, title='ตารางนัดหมาย', icon='📅', url_path='appointments'),
         'account': st.Page(page_account, title='บัญชีและรายได้ของฉัน', icon='💼', url_path='account'),
+        'backoffice': st.Page(page_backoffice, title='ระบบบัญชีและการเงิน', icon='📊', url_path='backoffice'),
     })
     page = st.navigation(list(PAGES.values()), position='hidden')
     ctx = st.session_state.get('ctx')

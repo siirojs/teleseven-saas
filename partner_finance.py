@@ -39,14 +39,29 @@ BANKS = {
 }
 ACCOUNT_TYPES = {'SAVINGS': 'ออมทรัพย์', 'CURRENT': 'กระแสรายวัน'}
 COA = {
-    '1110': 'เงินฝากธนาคาร – บัญชีดำเนินงาน', '1120': 'ลูกหนี้ผู้ให้บริการรับชำระ (Payment Gateway)',
-    '1130': 'ลูกหนี้ค่าธรรมเนียม – พาร์ทเนอร์ผู้จ่าย', '1140': 'ภาษีเงินได้ถูกหัก ณ ที่จ่าย',
-    '2110': 'เจ้าหนี้พาร์ทเนอร์ (เงินรอโอน)', '2130': 'ภาษีหัก ณ ที่จ่ายค้างนำส่ง (ภ.ง.ด.3/53)',
-    '2140': 'ภาษีขายค้างนำส่ง (ภ.พ.30)', '4110': 'รายได้ค่าธรรมเนียมแพลตฟอร์ม',
-    '4120': 'รายได้ค่าบริการจัดการเคลม',
+    '1110': 'เงินพักรับชำระ – Payment Gateway (Clearing)', '1111': 'เงินฝากธนาคาร – บัญชีดำเนินงาน',
+    '1121': 'ลูกหนี้ – ผู้ป่วยชำระภายหลัง (Self-Pay)', '1122': 'ลูกหนี้เคลมรับแทน – บริษัทประกันเอกชน',
+    '1123': 'ลูกหนี้เคลมรับแทน – สปสช. / ประกันสังคม', '1124': 'ลูกหนี้เคลมรับแทน – กรมบัญชีกลาง',
+    '1125': 'ลูกหนี้ค่าบริการจัดการเคลม', '1126': 'ลูกหนี้ค่าบริการซอฟต์แวร์ (SaaS)',
+    '1150': 'ภาษีเงินได้ถูกหัก ณ ที่จ่าย', '1160': 'ภาษีซื้อ', '1170': 'ลูกหนี้กรมสรรพากร (ภาษีซื้อเกินภาษีขาย)',
+    '2120': 'เจ้าหนี้การค้าและค่าใช้จ่ายค้างจ่าย', '2131': 'ภาษีหัก ณ ที่จ่ายรอนำส่ง (ภ.ง.ด.3 / ภ.ง.ด.53)',
+    '2132': 'ภาษีหัก ณ ที่จ่ายตั้งค้าง (ยังไม่ถึงกำหนดจ่ายเงินได้)', '2141': 'ภาษีขาย',
+    '2142': 'ภาษีขายยังไม่ถึงกำหนด (รอรับชำระ)', '2151': 'เจ้าหนี้เงินรับแทน – คลินิก / โรงพยาบาล',
+    '2152': 'เจ้าหนี้เงินรับแทน – แพทย์ (ค่า DF)', '2153': 'เจ้าหนี้เงินรับแทน – ร้านยา',
+    '2154': 'เจ้าหนี้เงินรับแทน – พาร์ทเนอร์อื่น', '2160': 'รายได้รับล่วงหน้า (Deferred Revenue)',
+    '3100': 'ทุนจดทะเบียนที่ชำระแล้ว', '3200': 'กำไร (ขาดทุน) สะสม',
+    '4110': 'รายได้ค่าธรรมเนียมแพลตฟอร์ม', '4120': 'รายได้ค่าบริการซอฟต์แวร์ (SaaS / Subscription)',
+    '4130': 'รายได้ค่าบริการจัดการเคลม', '4910': 'ปรับปรุงลดรายได้ – เคลมถูกปฏิเสธ / ส่วนลด',
+    '5110': 'ค่าธรรมเนียม Payment Gateway', '5120': 'ค่าธรรมเนียมธนาคาร', '5130': 'ค่าบริการระบบและคลาวด์',
+    '5140': 'เงินเดือนและค่าแรง', '5200': 'ค่าใช้จ่ายในการบริหารอื่น',
 }
-EVENT_LABEL = {'SALE': 'รับชำระจากผู้ป่วย', 'SERVICE': 'งานบริการ', 'CLAIM': 'ค่าบริการจัดการเคลม',
-               'REFUND': 'คืนเงิน / กลับรายการ', 'PAYOUT': 'โอนเงินให้พาร์ทเนอร์', 'RECEIPT': 'รับชำระค่าธรรมเนียม'}
+EVENT_LABEL = {'SALE': 'รับชำระจากผู้ป่วย', 'SERVICE': 'งานบริการ', 'CLAIM': 'ค่าบริการจัดการเคลม (ประกัน)',
+               'REFUND': 'คืนเงิน / กลับรายการ', 'PAYOUT': 'โอนเงินให้พาร์ทเนอร์', 'RECEIPT': 'รับชำระค่าบริการ',
+               'CLAIM_SUB': 'ตั้งเบิกเคลมรับแทน', 'CLAIM_PAY': 'รับเงินเคลม', 'CLAIM_DENY': 'เคลมถูกปฏิเสธ / จ่ายไม่เต็ม',
+               'GW_SETTLE': 'รับโอนจาก Payment Gateway', 'WHT_REMIT': 'นำส่งภาษีหัก ณ ที่จ่าย',
+               'VAT_REMIT': 'ยื่นภาษีมูลค่าเพิ่ม', 'SAAS_INV': 'ใบแจ้งหนี้ค่าบริการซอฟต์แวร์',
+               'SAAS_PAY': 'รับชำระค่าบริการซอฟต์แวร์', 'SAAS_REV': 'รับรู้รายได้ซอฟต์แวร์', 'SAAS_VOID': 'ยกเลิกใบแจ้งหนี้',
+               'MANUAL': 'บันทึกบัญชีทั่วไป (JV)', 'REVERSAL': 'กลับรายการ'}
 STATUS_TH = {'PENDING_REVIEW': 'รอตรวจสอบ', 'ACTIVE': 'ใช้งาน', 'REJECTED': 'ไม่ผ่าน', 'SUSPENDED': 'ระงับ',
              'PENDING': 'รอตรวจ', 'VERIFIED': 'ตรวจแล้ว', 'INACTIVE': 'เลิกใช้', 'APPROVED': 'อนุมัติ',
              'SUBMITTED': 'ส่งแล้ว'}
@@ -502,34 +517,146 @@ def partner_wallet(core, db, ctx: dict):
             return core.get_wallet(db, 'PHARMACY', ph.id, ph.tenant_id)
     return core.get_wallet(db, 'TENANT', tid, tid)
 
+# =============================================================================
+# 3. สมุดรายวัน (บัญชีคู่) — Platform model: แยกเงินรับแทนพาร์ทเนอร์ออกจากรายได้บริษัท
+# =============================================================================
+TZ_TH = timezone(timedelta(hours=7))
+PAYABLE_CODES = ('2151', '2152', '2153', '2154')
+ASSET_GROSS = ('1110', '1121', '1122', '1123', '1124')
+GROSS_EVENTS = ('SALE', 'REFUND', 'SERVICE', 'CLAIM_SUB', 'CLAIM_DENY')
+FEE_CODES = ('4110', '4130', '4910', '2141', '2142')
 
-# =============================================================================
-# 3. สมุดรายวัน (บัญชีคู่)
-# =============================================================================
+
+class AcctPeriod(PBase):
+    __tablename__ = 'pf_periods'
+    period = Column(String(7), primary_key=True)
+    status = Column(String(10), default='OPEN')
+    checklist_json = Column(Text)
+    closed_by = Column(String(255))
+    closed_at = Column(DateTime)
+    note = Column(Text)
+
+
+def to_th(dt: datetime) -> datetime:
+    return dt.replace(tzinfo=timezone.utc).astimezone(TZ_TH)
+
+
+def period_key(dt: datetime) -> str:
+    return to_th(dt).strftime('%Y-%m')
+
+
+def next_period(key: str) -> str:
+    y, m = map(int, key.split('-'))
+    return f'{y + 1}-01' if m == 12 else f'{y}-{m + 1:02d}'
+
+
+def period_bounds(key: str) -> tuple[datetime, datetime]:
+    y, m = map(int, key.split('-'))
+    ny, nm = (y + 1, 1) if m == 12 else (y, m + 1)
+    conv = lambda d: d.astimezone(timezone.utc).replace(tzinfo=None)
+    return conv(datetime(y, m, 1, tzinfo=TZ_TH)), conv(datetime(ny, nm, 1, tzinfo=TZ_TH))
+
+
+def posting_date(db, when: datetime) -> tuple[datetime, str]:
+    first = key = period_key(when)
+    while True:
+        row = db.get(AcctPeriod, key)
+        if row is None or row.status != 'CLOSED':
+            break
+        key = next_period(key)
+    if key == first:
+        return when, ''
+    now = _now()
+    return (now if period_key(now) == key else period_bounds(key)[0]), f' [งวด {first} ปิดแล้ว บันทึกในงวด {key}]'
+
+
+def payable_code(db, core, wallet) -> str:
+    if wallet is None:
+        return '2154'
+    if wallet.party_type == 'PROVIDER':
+        return '2152'
+    if wallet.party_type == 'PHARMACY':
+        return '2153'
+    t = db.get(core.Tenant, wallet.party_id)
+    return '2151' if t is not None and t.type == 'CLINIC' else '2154'
+
+
+def ledger_balance(db, codes, wallet_id=None, tenant_id=None, start=None, end=None, exclude=None) -> float:
+    q = (select(func.coalesce(func.sum(JournalLine.debit - JournalLine.credit), 0.0)).select_from(JournalLine)
+         .join(JournalEntry, JournalEntry.id == JournalLine.entry_id)
+         .where(JournalLine.account_code.in_(list(codes))))
+    if wallet_id:
+        q = q.where(JournalLine.wallet_id == wallet_id)
+    if tenant_id:
+        q = q.where(JournalLine.tenant_id == tenant_id)
+    if start is not None:
+        q = q.where(JournalEntry.entry_date >= start)
+    if end is not None:
+        q = q.where(JournalEntry.entry_date < end)
+    if exclude:
+        q = q.where(JournalEntry.event.notin_(list(exclude)))
+    return round(float(db.execute(q).scalar_one() or 0.0), 2)
+
+
 def _post(db, source_type, source_id, event, when, tenant_id, wallet_id, ptype, gross, fee, vat, wht, memo, lines):
     if db.execute(select(JournalEntry.id).where(JournalEntry.source_type == source_type,
                                                 JournalEntry.source_id == source_id,
                                                 JournalEntry.event == event)).first():
         return None
-    dr = round(sum(money(l[1]) for l in lines), 2)
-    cr = round(sum(money(l[2]) for l in lines), 2)
+    norm = []
+    for acct, d, c, w, m in lines:
+        d, c = money(d), money(c)
+        if d < 0:
+            c, d = round(c - d, 2), 0.0
+        if c < 0:
+            d, c = round(d - c, 2), 0.0
+        if d == 0 and c == 0:
+            continue
+        if acct not in COA:
+            raise ValueError(f'ไม่พบรหัสบัญชี {acct}')
+        norm.append((acct, d, c, w, m))
+    dr, cr = round(sum(x[1] for x in norm), 2), round(sum(x[2] for x in norm), 2)
     if abs(dr - cr) > 0.02:
-        raise ValueError(f'รายการบัญชีไม่สมดุล เดบิต {dr:,.2f} เครดิต {cr:,.2f} ({source_type} {source_id[:8]})')
-    when = when or _now()
-    je = JournalEntry(entry_no='JV' + when.strftime('%y%m') + '-' + secrets.token_hex(4).upper(), entry_date=when,
-                      source_type=source_type, source_id=source_id, event=event, tenant_id=tenant_id,
-                      primary_wallet_id=wallet_id, partner_type=ptype, gross_amount=money(gross),
-                      platform_fee=money(fee), vat_amount=money(vat), wht_amount=money(wht), memo=memo)
+        raise ValueError(f'รายการบัญชีไม่สมดุล เดบิต {dr:,.2f} เครดิต {cr:,.2f} ({source_type} {str(source_id)[:8]})')
+    when, note = posting_date(db, when or _now())
+    prefix = 'JV' + to_th(when).strftime('%y%m') + '-'
+    n = db.execute(select(func.count()).select_from(JournalEntry)
+                   .where(JournalEntry.entry_no.like(prefix + '%'))).scalar_one()
+    je = JournalEntry(entry_no=f'{prefix}{n + 1:05d}', entry_date=when, source_type=source_type,
+                      source_id=str(source_id), event=event, tenant_id=tenant_id, primary_wallet_id=wallet_id,
+                      partner_type=ptype, gross_amount=money(gross), platform_fee=money(fee), vat_amount=money(vat),
+                      wht_amount=money(wht), memo=(memo or '') + note)
     db.add(je)
     db.flush()
-    n = 0
-    for acct, d, c, w, m in lines:
-        if money(d) == 0 and money(c) == 0:
-            continue
-        n += 1
-        db.add(JournalLine(entry_id=je.id, line_no=n, account_code=acct, debit=money(d), credit=money(c),
-                           wallet_id=w, tenant_id=tenant_id, memo=m or memo))
+    for i, (acct, d, c, w, m) in enumerate(norm, 1):
+        db.add(JournalLine(entry_id=je.id, line_no=i, account_code=acct, debit=d, credit=c, wallet_id=w,
+                           tenant_id=tenant_id, memo=m or memo))
+    db.flush()
     return je
+
+
+def migrate_coa(core) -> int:
+    """ย้ายรายการเดิมจากผังบัญชีรุ่นแรกมาใช้ผังบัญชีรุ่น 2 (ทำครั้งเดียว)"""
+    with core.db_session() as db:
+        flag = db.get(PfSetting, 'coa_version')
+        if flag is not None and flag.value == '2':
+            return 0
+        simple = {'1110': '1111', '1120': '1110', '1130': '1125', '1140': '1150', '2130': '2132', '2140': '2141',
+                  '4120': '4130'}
+        n = 0
+        for l in db.execute(select(JournalLine).where(JournalLine.account_code.in_(list(simple) + ['2110']))).scalars().all():
+            if l.account_code == '2110':
+                l.account_code = payable_code(db, core, db.get(core.Wallet, l.wallet_id) if l.wallet_id else None)
+            else:
+                l.account_code = simple[l.account_code]
+            n += 1
+        if flag is None:
+            db.add(PfSetting(key='coa_version', value='2'))
+        else:
+            flag.value = '2'
+        if n:
+            core.audit(db, None, None, 'PF_COA_MIGRATE', 'settings', 'coa', str(n))
+    return n
 
 
 def _post_payment(core, db, p, vat_on, rate) -> bool:
@@ -545,15 +672,15 @@ def _post_payment(core, db, p, vat_on, rate) -> bool:
         cw = core.get_wallet(db, 'TENANT', appt.tenant_id, appt.tenant_id) if (
             tenant.type == 'CLINIC' or money(p.clinic_amount) > 0) else None
         primary = cw.id if (cw is not None and tenant.type == 'CLINIC') else dw.id
-        lines = [('1120', gross, 0, primary, 'รับชำระค่าปรึกษา'),
+        lines = [('1110', gross, 0, primary, 'รับชำระค่าปรึกษาผ่าน Payment Gateway'),
                  ('4110', 0, fee_rev, primary, 'ค่าธรรมเนียมแพลตฟอร์ม'),
-                 ('2140', 0, vat, primary, 'ภาษีขายของค่าธรรมเนียม'),
-                 ('2110', 0, money(p.doctor_amount) - tax, dw.id, 'ส่วนแบ่งแพทย์'),
-                 ('2130', 0, tax, dw.id, 'ภาษีหัก ณ ที่จ่ายของแพทย์'),
-                 ('2110', 0, money(p.clinic_amount), cw.id if cw else None, 'ส่วนแบ่งคลินิก')]
-        ptype = TENANT_TO_PTYPE.get(tenant.type)
-        return _post(db, 'payment', p.id, 'SALE', when, tenant.id, primary, ptype, gross, fee, vat, tax,
-                     'ค่าปรึกษา นัด ' + appt.id[:8], lines) is not None
+                 ('2141', 0, vat, primary, 'ภาษีขาย'),
+                 ('2152', 0, money(p.doctor_amount) - tax, dw.id, 'เงินรับแทน – ค่า DF แพทย์'),
+                 ('2132', 0, tax, dw.id, 'ภาษีหัก ณ ที่จ่ายตั้งค้าง'),
+                 (payable_code(db, core, cw), 0, money(p.clinic_amount), cw.id if cw else None,
+                  'เงินรับแทน – ส่วนแบ่งคลินิก')]
+        return _post(db, 'payment', p.id, 'SALE', when, tenant.id, primary, TENANT_TO_PTYPE.get(tenant.type), gross,
+                     fee, vat, tax, 'ค่าปรึกษา นัด ' + appt.id[:8], lines) is not None
     if p.kind == 'DRUG':
         order = db.get(core.RxOrder, p.rx_order_id)
         if order is None or order.pharmacy_id is None:
@@ -561,11 +688,10 @@ def _post_payment(core, db, p, vat_on, rate) -> bool:
         ph = db.get(core.Pharmacy, order.pharmacy_id)
         pw = core.get_wallet(db, 'PHARMACY', ph.id, ph.tenant_id)
         net = money(p.pharmacy_amount) - tax + money(p.delivery_fee)
-        lines = [('1120', gross, 0, pw.id, 'รับชำระค่ายาและค่าจัดส่ง'),
-                 ('4110', 0, fee_rev, pw.id, 'คอมมิชชันค่ายา'),
-                 ('2140', 0, vat, pw.id, 'ภาษีขายของค่าธรรมเนียม'),
-                 ('2110', 0, net, pw.id, 'ค่ายาและค่าจัดส่งของร้านยา'),
-                 ('2130', 0, tax, pw.id, 'ภาษีหัก ณ ที่จ่ายของร้านยา')]
+        lines = [('1110', gross, 0, pw.id, 'รับชำระค่ายาและค่าจัดส่งผ่าน Payment Gateway'),
+                 ('4110', 0, fee_rev, pw.id, 'คอมมิชชันค่ายา'), ('2141', 0, vat, pw.id, 'ภาษีขาย'),
+                 ('2153', 0, net, pw.id, 'เงินรับแทน – ค่ายาและค่าจัดส่งของร้านยา'),
+                 ('2132', 0, tax, pw.id, 'ภาษีหัก ณ ที่จ่ายตั้งค้าง')]
         return _post(db, 'payment', p.id, 'SALE', when, ph.tenant_id, pw.id, 'pharmacy', gross, fee, vat, tax,
                      'ค่ายา ออเดอร์ ' + order.id[:8], lines) is not None
     return False
@@ -586,7 +712,8 @@ def _post_reversal(db, source_type, source_id, orig_event, memo_prefix) -> bool:
 
 
 def sync_existing(core) -> int:
-    """บันทึกบัญชีให้ธุรกรรมเดิมของแอป (ค่าปรึกษา ค่ายา คืนเงิน โอนเงิน) ที่ยังไม่มีรายการบัญชี — เรียกซ้ำได้"""
+    """บันทึกบัญชีให้ธุรกรรมของแอปที่ยังไม่มีรายการบัญชี (เรียกซ้ำได้ ไม่บันทึกซ้ำ)"""
+    migrate_coa(core)
     n = 0
     P, JE = core.Payment, JournalEntry
     with core.db_session() as db:
@@ -600,15 +727,23 @@ def sync_existing(core) -> int:
             n += int(_post_reversal(db, 'payment', p.id, 'SALE', 'กลับรายการคืนเงิน: '))
         PO = core.Payout
         po_exists = exists().where(JE.source_type == 'payout', JE.source_id == PO.id, JE.event == 'PAYOUT')
-        for po in db.execute(select(PO).where(PO.status == 'PAID', ~po_exists)).scalars().all():
+        for po in db.execute(select(PO).where(PO.status == 'PAID', ~po_exists)
+                             .order_by(PO.paid_at)).scalars().all():
             w = db.get(core.Wallet, po.wallet_id)
             if w is None:
                 continue
             tenant = db.get(core.Tenant, w.tenant_id) if w.tenant_id else None
             amt = money(po.amount)
-            lines = [('2110', amt, 0, w.id, 'โอนเงินให้พาร์ทเนอร์'), ('1110', 0, amt, w.id, 'จ่ายจากบัญชีดำเนินงาน')]
+            pay_bal = -ledger_balance(db, PAYABLE_CODES, wallet_id=w.id)
+            wht_bal = max(-ledger_balance(db, ('2132',), wallet_id=w.id), 0.0)
+            ratio = 1.0 if pay_bal <= amt or pay_bal <= 0 else amt / pay_bal
+            reclass = round(wht_bal * ratio, 2)
+            lines = [(payable_code(db, core, w), amt, 0, w.id, 'โอนเงินให้พาร์ทเนอร์'),
+                     ('1111', 0, amt, w.id, 'จ่ายจากบัญชีดำเนินงาน'),
+                     ('2132', reclass, 0, w.id, 'ภาษีหัก ณ ที่จ่ายถึงกำหนด (จ่ายเงินได้แล้ว)'),
+                     ('2131', 0, reclass, w.id, 'ภาษีหัก ณ ที่จ่ายรอนำส่ง')]
             n += int(_post(db, 'payout', po.id, 'PAYOUT', po.paid_at or _now(), w.tenant_id, w.id,
-                           TENANT_TO_PTYPE.get(tenant.type) if tenant else None, 0, 0, 0, 0,
+                           TENANT_TO_PTYPE.get(tenant.type) if tenant else None, amt + reclass, 0, 0, reclass,
                            'โอนเงิน ' + po.id[:8], lines) is not None)
     return n
 
@@ -626,36 +761,41 @@ def wallet_summary(db, wallet_id: str) -> dict:
                       .where(JournalLine.wallet_id == wallet_id)
                       .order_by(JournalEntry.entry_date, JournalEntry.entry_no, JournalLine.line_no)).all()
     s = {'gross': 0.0, 'fee': 0.0, 'wht': 0.0, 'net': 0.0, 'paid': 0.0, 'receivable': 0.0, 'claims': 0.0,
-         'monthly': {}, 'lines': rows}
-    seen_claims = set()
+         'monthly': {}, 'yearly': {}, 'lines': rows}
+    seen = set()
     for l, e in rows:
-        a = l.account_code
-        if a == '1120':
-            s['gross'] += l.debit - l.credit
-        elif a in ('4110', '4120', '2140'):
-            s['fee'] += l.credit - l.debit
-        elif a == '2130':
-            s['wht'] += l.credit - l.debit
-        elif a == '1140':
-            s['wht'] += l.debit - l.credit
-        elif a == '1130':
-            s['receivable'] += l.debit - l.credit
-        elif a == '2110':
+        a, amt = l.account_code, l.debit - l.credit
+        if a in ASSET_GROSS and e.event in GROSS_EVENTS:
+            s['gross'] += amt
+        elif a in FEE_CODES:
+            s['fee'] -= amt
+        elif a in ('2131', '2132'):
+            s['wht'] -= amt
+        elif a == '1150':
+            s['wht'] += amt
+        elif a in ('1125', '1126'):
+            s['receivable'] += amt
+        elif a in PAYABLE_CODES:
             if e.event == 'PAYOUT':
-                s['paid'] += l.debit - l.credit
+                s['paid'] += amt
             else:
-                s['net'] += l.credit - l.debit
-                m = e.entry_date.strftime('%Y-%m')
-                s['monthly'][m] = s['monthly'].get(m, 0.0) + l.credit - l.debit
-        if e.event == 'CLAIM' and e.id not in seen_claims:
-            seen_claims.add(e.id)
+                s['net'] -= amt
+                m = to_th(e.entry_date).strftime('%Y-%m')
+                s['monthly'][m] = s['monthly'].get(m, 0.0) - amt
+        if e.id in seen:
+            continue
+        seen.add(e.id)
+        if e.event == 'CLAIM':
             s['claims'] += e.gross_amount
+        if e.event == 'PAYOUT':
+            d = s['yearly'].setdefault(to_th(e.entry_date).year + 543, {'income': 0.0, 'wht': 0.0})
+            d['income'] += e.gross_amount
+            d['wht'] += e.wht_amount
     for k in ('gross', 'fee', 'wht', 'net', 'paid', 'receivable', 'claims'):
         s[k] = round(s[k], 2)
+    s['monthly'] = {k: round(v, 2) for k, v in s['monthly'].items()}
     return s
 
-
-# =============================================================================
 # 4. แบบฟอร์มลงทะเบียนพาร์ทเนอร์ (เรียกจาก gateway.py)
 # =============================================================================
 def _field(fd: dict, key: str):
@@ -893,17 +1033,17 @@ def render_partner_registration(core, code: str) -> dict | None:
 # =============================================================================
 def _statement_rows(core, lines) -> list[dict]:
     out, bal = [], 0.0
+    codes = PAYABLE_CODES + ('2132', '1125', '1126', '1150')
     for l, e in lines:
-        if l.account_code not in ('2110', '2130', '1130', '1140'):
+        if l.account_code not in codes or (e.event == 'PAYOUT' and l.account_code == '2132'):
             continue
-        if l.account_code == '2110':
+        if l.account_code in PAYABLE_CODES:
             bal += l.credit - l.debit
         out.append({'วันที่': core.fmt_dt(e.entry_date), 'เลขที่เอกสาร': e.entry_no,
                     'รายการ': EVENT_LABEL.get(e.event, e.event), 'คำอธิบาย': l.memo or e.memo or '',
                     'บัญชี': f'{l.account_code} {COA.get(l.account_code, "")}', 'เดบิต': l.debit, 'เครดิต': l.credit,
                     'ยอดเงินรอโอนคงเหลือ': round(bal, 2)})
     return out
-
 
 def render_partner_account(core, ctx: dict) -> None:
     st.title('บัญชีและรายได้ของฉัน')
@@ -1123,14 +1263,7 @@ def render_partner_account(core, ctx: dict) -> None:
 
     with tabs['ภาษีและเอกสาร']:
         form = WHT_FORM.get(prof.entity_type if prof else 'INDIVIDUAL', '-')
-        yearly: dict[int, dict] = {}
-        for l, e in summary['lines']:
-            if e.event in ('SALE', 'SERVICE', 'REFUND') and l.account_code in ('2110', '2130'):
-                y = core.to_th(e.entry_date).year + 543
-                d = yearly.setdefault(y, {'income': 0.0, 'wht': 0.0})
-                d['income'] += l.credit - l.debit
-                if l.account_code == '2130':
-                    d['wht'] += l.credit - l.debit
+        yearly = summary['yearly']
         if spec['model'] == 'EARNER':
             st.markdown(f'**สรุปเงินได้และภาษีหัก ณ ที่จ่าย** (ยื่นโดยแพลตฟอร์มด้วยแบบ {form})')
             if yearly:
@@ -1194,7 +1327,6 @@ def _review_bank(core, ctx, bid: str, approve: bool, note: str) -> tuple[bool, s
                    b.tenant_id, mask_account(b.account_number))
     return True, 'ยืนยันบัญชีธนาคารแล้ว' if approve else 'ปฏิเสธบัญชีธนาคารแล้ว'
 
-
 def _review_record(core, ctx, rid: str, approve: bool, note: str) -> tuple[bool, str]:
     with core.db_session() as db:
         r = db.get(ServiceRecord, rid)
@@ -1215,21 +1347,21 @@ def _review_record(core, ctx, rid: str, approve: bool, note: str) -> tuple[bool,
             a = service_split(r.gross_amount, rule)
             fee_rev, vat = vat_inclusive(a['fee'], vat_on, rate)
             _post(db, 'service', r.id, 'SERVICE', r.service_date, tenant.id, w.id, ptype, a['gross'], a['fee'], vat,
-                  a['wht'], memo, [('1120', a['gross'], 0, w.id, 'รับชำระค่าบริการ'),
+                  a['wht'], memo, [('1110', a['gross'], 0, w.id, 'รับชำระค่าบริการผ่าน Payment Gateway'),
                                    ('4110', 0, fee_rev, w.id, 'ค่าธรรมเนียมแพลตฟอร์ม'),
-                                   ('2140', 0, vat, w.id, 'ภาษีขายของค่าธรรมเนียม'),
-                                   ('2110', 0, a['net'], w.id, 'รายได้สุทธิพาร์ทเนอร์'),
-                                   ('2130', 0, a['wht'], w.id, 'ภาษีหัก ณ ที่จ่าย')])
+                                   ('2141', 0, vat, w.id, 'ภาษีขาย'),
+                                   (payable_code(db, core, w), 0, a['net'], w.id, 'เงินรับแทนพาร์ทเนอร์'),
+                                   ('2132', 0, a['wht'], w.id, 'ภาษีหัก ณ ที่จ่ายตั้งค้าง')])
             core.wallet_move(db, w, 'pending', a['net'], 'SERVICE_EARNING', 'งานบริการ ' + r.reference_no, r.id)
             if a['wht'] > 0:
                 core.wallet_move(db, w, 'withheld', a['wht'], 'TAX_WITHHELD', 'ภาษีหัก ณ ที่จ่าย', r.id)
         else:
             a = claim_fee(r.gross_amount, rule, vat_on, rate)
             _post(db, 'service', r.id, 'CLAIM', r.service_date, tenant.id, w.id, ptype, a['claim'], a['fee'], a['vat'],
-                  a['wht'], memo, [('1130', a['receivable'], 0, w.id, 'ค่าบริการจัดการเคลมค้างรับ'),
-                                   ('1140', a['wht'], 0, w.id, 'ภาษีถูกหัก ณ ที่จ่าย'),
-                                   ('4120', 0, a['fee'], w.id, 'รายได้ค่าบริการจัดการเคลม'),
-                                   ('2140', 0, a['vat'], w.id, 'ภาษีขาย')])
+                  a['wht'], memo, [('1125', a['receivable'], 0, w.id, 'ลูกหนี้ค่าบริการจัดการเคลม'),
+                                   ('1150', a['wht'], 0, w.id, 'ภาษีถูกหัก ณ ที่จ่าย'),
+                                   ('4130', 0, a['fee'], w.id, 'รายได้ค่าบริการจัดการเคลม'),
+                                   ('2142', 0, a['vat'], w.id, 'ภาษีขายรอรับชำระ')])
         r.status = 'APPROVED'
         core.audit(db, ctx['user_id'], tenant.id, 'PF_RECORD_APPROVE', 'tenant', tenant.id, r.reference_no)
     return True, 'อนุมัติและบันทึกบัญชีแล้ว'
@@ -1265,7 +1397,9 @@ def render_finance_admin(core, ctx: dict) -> None:
     st.caption('ทะเบียนพาร์ทเนอร์ ส่วนแบ่งรายได้ และสมุดบัญชีคู่ · ข้อมูลส่งต่อระบบบัญชีรวมผ่านเมนู "ส่งออกไประบบบัญชี"')
     _safe_sync(core)
     tabs = st.tabs(['ทะเบียนพาร์ทเนอร์', 'บัญชีธนาคารรอตรวจ', 'งานบริการ / เคลมรออนุมัติ', 'อัตราส่วนแบ่งรายได้',
-                    'คำขอโอนเงิน', 'สมุดบัญชีและรายงาน', 'ส่งออกไประบบบัญชี', 'ตั้งค่าภาษีแพลตฟอร์ม'])
+                    'คำขอโอนเงิน'])
+    st.caption('สมุดบัญชี งบการเงิน ภาษี ปิดงวด และการส่งออก อยู่ที่หน้า "ระบบบัญชีและการเงิน" (/backoffice)')
+
     ss = st.session_state
 
     with tabs[0]:
@@ -1453,164 +1587,7 @@ def render_finance_admin(core, ctx: dict) -> None:
                         res = core.review_payout(db, ctx, po.id, False)
                     core.flash(*res)
 
-    with tabs[5]:
-        today = core.today_th()
-        c1, c2, c3 = st.columns([1, 1, 1])
-        d1 = c1.date_input('ตั้งแต่', value=today.replace(day=1), key='pfl_d1')
-        d2 = c2.date_input('ถึง', value=today, key='pfl_d2')
-        if c3.button('บันทึกรายการที่ค้างเข้าบัญชีตอนนี้'):
-            core.flash(True, f'บันทึกเพิ่ม {sync_existing(core)} รายการ')
-        start, end = core.th_to_utc(d1, '00:00'), core.th_to_utc(d2, '00:00') + timedelta(days=1)
-        with core.db_session() as db:
-            tb = db.execute(select(JournalLine.account_code, func.sum(JournalLine.debit), func.sum(JournalLine.credit))
-                            .join(JournalEntry, JournalEntry.id == JournalLine.entry_id)
-                            .where(JournalEntry.entry_date >= start, JournalEntry.entry_date < end)
-                            .group_by(JournalLine.account_code).order_by(JournalLine.account_code)).all()
-            bal = db.execute(select(JournalLine.wallet_id, func.sum(JournalLine.credit - JournalLine.debit))
-                             .where(JournalLine.account_code == '2110').group_by(JournalLine.wallet_id)).all()
-            payables = []
-            for wid, amt in bal:
-                w = db.get(core.Wallet, wid) if wid else None
-                if w is not None and abs(amt or 0) > 0.004:
-                    payables.append({'พาร์ทเนอร์': core.party_name(db, w), 'ยอดค้างจ่าย': round(amt, 2)})
-            wl = db.execute(select(JournalLine, JournalEntry).join(JournalEntry, JournalEntry.id == JournalLine.entry_id)
-                            .where(JournalEntry.entry_date >= start, JournalEntry.entry_date < end,
-                                   JournalLine.account_code.in_(['2110', '2130']),
-                                   JournalEntry.event.in_(['SALE', 'SERVICE', 'REFUND']))).all()
-            profs = {p.tenant_id: p for p in db.execute(select(PartnerProfile)).scalars()}
-            tnames = dict(db.execute(select(core.Tenant.id, core.Tenant.name)).all())
-            recent = db.execute(select(JournalEntry).order_by(JournalEntry.entry_date.desc()).limit(200)).scalars().all()
-        st.subheader('งบทดลอง (ช่วงวันที่เลือก)')
-        rows = [{'รหัสบัญชี': a, 'ชื่อบัญชี': COA.get(a, ''), 'เดบิต': round(d or 0, 2), 'เครดิต': round(c or 0, 2)}
-                for a, d, c in tb]
-        if rows:
-            st.dataframe(rows, hide_index=True)
-            td, tc = sum(r['เดบิต'] for r in rows), sum(r['เครดิต'] for r in rows)
-            (st.success if abs(td - tc) < 0.05 else st.error)(f'รวมเดบิต {td:,.2f} · รวมเครดิต {tc:,.2f}')
-        else:
-            st.info('ไม่มีรายการในช่วงนี้')
-        st.subheader('ยอดค้างจ่ายพาร์ทเนอร์ (บัญชี 2110 ณ ปัจจุบัน)')
-        st.dataframe(payables or [{'พาร์ทเนอร์': '-', 'ยอดค้างจ่าย': 0}], hide_index=True)
-        st.subheader('รายงานภาษีหัก ณ ที่จ่าย (ใช้เตรียม ภ.ง.ด.3 / ภ.ง.ด.53)')
-        agg: dict[tuple, dict] = {}
-        for l, e in wl:
-            key = (core.to_th(e.entry_date).strftime('%Y-%m'), l.tenant_id)
-            d = agg.setdefault(key, {'income': 0.0, 'wht': 0.0})
-            d['income'] += l.credit - l.debit
-            if l.account_code == '2130':
-                d['wht'] += l.credit - l.debit
-        wht_rows = []
-        for (m, tid), v in sorted(agg.items()):
-            if abs(v['wht']) < 0.005:
-                continue
-            p = profs.get(tid)
-            wht_rows.append({'เดือน': m, 'ผู้มีเงินได้': p.legal_name if p else tnames.get(tid, '-'),
-                             'เลขผู้เสียภาษี': p.tax_id if p else '-', 'สาขา': p.branch_code if p else '-',
-                             'แบบ': WHT_FORM.get(p.entity_type, '-') if p else '-',
-                             'เงินได้ที่จ่าย': round(v['income'], 2), 'ภาษีที่หัก': round(v['wht'], 2)})
-        if wht_rows:
-            st.dataframe(wht_rows, hide_index=True)
-            st.download_button('ดาวน์โหลดรายงานภาษีหัก ณ ที่จ่าย (CSV)', _csv(wht_rows), file_name='wht_report.csv',
-                               mime='text/csv', key='pfl_wht_csv')
-        else:
-            st.caption('ไม่มีรายการหักภาษีในช่วงนี้')
-        with st.expander('สมุดรายวัน 200 รายการล่าสุด'):
-            st.dataframe([{'วันที่': core.fmt_dt(e.entry_date), 'เลขที่': e.entry_no,
-                           'รายการ': EVENT_LABEL.get(e.event, e.event), 'ยอด': e.gross_amount,
-                           'ค่าธรรมเนียม': e.platform_fee, 'VAT': e.vat_amount, 'หัก ณ ที่จ่าย': e.wht_amount,
-                           'คำอธิบาย': e.memo or '', 'ส่งออกแล้ว': 'ใช่' if e.export_batch_id else ''}
-                          for e in recent], hide_index=True)
-        with st.form('pfl_receipt'):
-            st.markdown('**บันทึกรับชำระค่าบริการจากพาร์ทเนอร์ผู้จ่าย (ประกัน / ประกันสังคม / สปสช.)**')
-            payers = [t for t in tenants_payer(core)]
-            pmap = {t.id: t.name for t in payers}
-            ptid = st.selectbox('พาร์ทเนอร์', list(pmap) or [''], format_func=lambda i: pmap.get(i, '-'))
-            a, b = st.columns(2)
-            amt = a.number_input('จำนวนเงินที่ได้รับ (บาท)', 0.0, 100000000.0, 0.0, 100.0)
-            ref = b.text_input('เลขที่ใบเสร็จ / อ้างอิงธนาคาร')
-            rec = st.form_submit_button('บันทึกรับชำระ')
-        if rec and ptid and amt > 0:
-            with core.db_session() as db:
-                t = db.get(core.Tenant, ptid)
-                w = core.get_wallet(db, 'TENANT', t.id, t.id)
-                _post(db, 'receipt', _uid(), 'RECEIPT', _now(), t.id, w.id, TENANT_TO_PTYPE.get(t.type), amt, 0, 0, 0,
-                      'รับชำระ ' + ref, [('1110', amt, 0, w.id, 'รับเงินเข้าบัญชี'),
-                                         ('1130', 0, amt, w.id, 'ล้างลูกหนี้ค่าบริการ')])
-                core.audit(db, ctx['user_id'], t.id, 'PF_RECEIPT', 'tenant', t.id, f'{amt} {ref}')
-            core.flash(True, 'บันทึกรับชำระแล้ว')
-
-    with tabs[6]:
-        st.caption('ส่งออกรายการบัญชีคู่ให้ระบบบัญชีรวม (Back office) รูปแบบคอลัมน์คงที่ · ส่งออกแล้วกดยืนยันเพื่อล็อกชุดข้อมูล '
-                   'ป้องกันการนำเข้าซ้ำ')
-        today = core.today_th()
-        c1, c2, c3 = st.columns(3)
-        e1 = c1.date_input('ตั้งแต่', value=today.replace(day=1), key='pfe_d1')
-        e2 = c2.date_input('ถึง', value=today, key='pfe_d2')
-        only_new = c3.checkbox('เฉพาะรายการที่ยังไม่เคยส่งออก', value=True)
-        rows, ids = _export_rows(core, e1, e2, only_new)
-        td = round(sum(r['debit'] for r in rows), 2)
-        tc = round(sum(r['credit'] for r in rows), 2)
-        st.write(f'{len(ids)} รายการบัญชี · {len(rows)} บรรทัด · เดบิต {td:,.2f} · เครดิต {tc:,.2f}')
-        if rows:
-            st.dataframe(rows[:300], hide_index=True)
-            fn = f'teleseven_journal_{e1.isoformat()}_{e2.isoformat()}'
-            c1, c2 = st.columns(2)
-            c1.download_button('ดาวน์โหลด CSV', _csv(rows), file_name=fn + '.csv', mime='text/csv', key='pfe_csv')
-            payload = {'schema': 'teleseven.journal.v1', 'company': None, 'date_from': e1.isoformat(),
-                       'date_to': e2.isoformat(), 'chart_of_accounts': COA, 'lines': rows}
-            with core.db_session() as db:
-                payload['company'] = get_settings(db)
-            c2.download_button('ดาวน์โหลด JSON', json.dumps(payload, ensure_ascii=False, indent=1).encode('utf-8'),
-                               file_name=fn + '.json', mime='application/json', key='pfe_json')
-            if only_new and st.button('ยืนยันว่าส่งออกเข้าระบบบัญชีแล้ว (ล็อกชุดข้อมูล)', type='primary'):
-                with core.db_session() as db:
-                    batch = ExportBatch(created_by=ctx['user_id'], date_from=core.th_to_utc(e1, '00:00'),
-                                        date_to=core.th_to_utc(e2, '00:00'), entry_count=len(ids), total_debit=td)
-                    db.add(batch)
-                    db.flush()
-                    db.execute(update(JournalEntry).where(JournalEntry.id.in_(ids)).values(export_batch_id=batch.id))
-                    core.audit(db, ctx['user_id'], None, 'PF_EXPORT_LOCK', 'export_batch', batch.id, str(len(ids)))
-                core.flash(True, f'ล็อกชุดข้อมูลแล้ว {len(ids)} รายการ')
-        with core.db_session() as db:
-            batches = db.execute(select(ExportBatch).order_by(ExportBatch.created_at.desc()).limit(50)).scalars().all()
-        if batches:
-            st.markdown('**ประวัติการส่งออก**')
-            st.dataframe([{'ส่งออกเมื่อ': core.fmt_dt(b.created_at), 'ชุด': b.id[:8], 'จำนวนรายการ': b.entry_count,
-                           'ยอดเดบิต': b.total_debit} for b in batches], hide_index=True)
-        with st.expander('รูปแบบข้อมูลสำหรับระบบบัญชีรวม (teleseven.journal.v1)'):
-            st.markdown('- 1 แถว = 1 บรรทัดบัญชี · รายการเดียวกันใช้ `entry_no` เดียวกัน และเดบิตรวมเท่ากับเครดิตรวม\n'
-                        '- `source_type` + `source_id` + `event` ไม่ซ้ำกัน ใช้ตรวจการนำเข้าซ้ำได้\n'
-                        '- `entry_date` เป็นวันที่ตามเวลาประเทศไทย · จำนวนเงินเป็นบาท ทศนิยม 2 ตำแหน่ง\n'
-                        '- `partner_tax_id` + `partner_branch` + `wht_form` ใช้ออก 50 ทวิ และยื่น ภ.ง.ด.3/53')
-            st.dataframe([{'รหัส': k, 'ชื่อบัญชี': v} for k, v in COA.items()], hide_index=True)
-
-    with tabs[7]:
-        with core.db_session() as db:
-            s = get_settings(db)
-        with st.form('pfs_settings'):
-            name = st.text_input('ชื่อนิติบุคคลผู้ให้บริการแพลตฟอร์ม', value=s['company_name'])
-            a, b = st.columns([2, 1])
-            tx = a.text_input('เลขประจำตัวผู้เสียภาษี', value=s['company_tax_id'])
-            br = b.text_input('สาขา', value=s['company_branch'])
-            addr = st.text_area('ที่อยู่', value=s['company_address'])
-            a, b = st.columns(2)
-            vr = a.checkbox('แพลตฟอร์มจดทะเบียนภาษีมูลค่าเพิ่ม', value=s['vat_registered'] == '1')
-            rate = b.number_input('อัตรา VAT (%)', 0.0, 20.0, _to_float(s['vat_rate'], 7.0), 0.5)
-            go = st.form_submit_button('บันทึกการตั้งค่า', type='primary')
-        st.caption('เมื่อจด VAT: ค่าธรรมเนียมที่หักจากพาร์ทเนอร์ถือว่ารวม VAT แล้ว และค่าบริการจัดการเคลมคิด VAT เพิ่ม '
-                   '· มีผลกับรายการที่บันทึกหลังจากนี้')
-        if go:
-            if tx.strip() and not valid_tax_id(tx):
-                st.error('เลขประจำตัวผู้เสียภาษีไม่ถูกต้อง')
-            else:
-                with core.db_session() as db:
-                    save_settings(db, {'company_name': name.strip(), 'company_tax_id': digits(tx),
-                                       'company_branch': digits(br) or '00000', 'company_address': addr.strip(),
-                                       'vat_registered': '1' if vr else '0', 'vat_rate': str(rate)})
-                    core.audit(db, ctx['user_id'], None, 'PF_SETTINGS', 'settings', 'tax', f'VAT {vr} {rate}')
-                core.flash(True, 'บันทึกการตั้งค่าแล้ว')
-
-
+    
 def tenants_payer(core) -> list:
     payer_types = [v['tenant_type'] for v in PARTNER_TYPES.values() if v['model'] == 'PAYER']
     with core.db_session() as db:
