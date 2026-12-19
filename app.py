@@ -1531,44 +1531,40 @@ def show_table(rows: list[dict], empty_text: str) -> None:
 
 @st.cache_resource
 def _bootstrap_production_admin():
-    import uuid
     email = (os.environ.get("SUPER_ADMIN_EMAIL") or "").strip().lower()
     password = (os.environ.get("SUPER_ADMIN_PASSWORD") or "").strip()
     full_name = (os.environ.get("SUPER_ADMIN_NAME") or "Platform Super Admin").strip()
     force_reset = os.environ.get("SUPER_ADMIN_FORCE_RESET", "0").strip() == "1"
     if not email or not password:
         return False
-
     try:
-        user_cols = {c.name for c in User.__table__.columns}
-        mem_cols = {c.name for c in TenantMember.__table__.columns}
-        tenant_cols = {c.name for c in Tenant.__table__.columns}
-
         with db_session() as db:
-            # 1) สร้างหรืออัปเดต User
+            # 1) สร้างหรืออัปเดต User (ใช้ new_id() ขนาด 32 ตัวอักษร ตาม Mixin.id)
             user = db.execute(select(User).where(User.email == email)).scalar_one_or_none()
             if user is None:
-                kw = {"email": email, "password_hash": hash_password(password)}
-                if "id" in user_cols:
-                    kw["id"] = str(uuid.uuid4())
-                if "full_name" in user_cols:
-                    kw["full_name"] = full_name
-                if "is_active" in user_cols:
-                    kw["is_active"] = True
-                if "status" in user_cols:
-                    kw["status"] = "ACTIVE"
-                user = User(**kw)
+                user = User(
+                    id=new_id(),
+                    email=email,
+                    full_name=full_name,
+                    password_hash=hash_password(password),
+                    status="ACTIVE",
+                )
                 db.add(user)
                 db.flush()
-            elif force_reset:
-                user.password_hash = hash_password(password)
+            else:
+                if force_reset:
+                    user.password_hash = hash_password(password)
+                if user.status != "ACTIVE":
+                    user.status = "ACTIVE"
 
             # 2) หา Platform Tenant
-            platform = None
-            if "kind" in tenant_cols:
-                platform = db.execute(select(Tenant).where(Tenant.kind == "PLATFORM")).scalar_one_or_none()
-            if platform is None and "slug" in tenant_cols:
-                platform = db.execute(select(Tenant).where(Tenant.slug == "platform")).scalar_one_or_none()
+            platform = db.execute(
+                select(Tenant).where(Tenant.slug == "platform")
+            ).scalar_one_or_none()
+            if platform is None:
+                platform = db.execute(
+                    select(Tenant).where(Tenant.type == "PLATFORM")
+                ).scalars().first()
             if platform is None:
                 platform = db.execute(select(Tenant)).scalars().first()
 
@@ -1578,27 +1574,25 @@ def _bootstrap_production_admin():
                     select(TenantMember).where(
                         TenantMember.user_id == user.id,
                         TenantMember.tenant_id == platform.id,
+                        TenantMember.role_code == "SUPER_ADMIN",
                     )
                 ).scalar_one_or_none()
                 if mem is None:
-                    mkw = {"user_id": user.id, "tenant_id": platform.id, "role_code": "SUPER_ADMIN"}
-                    if "id" in mem_cols:
-                        mkw["id"] = str(uuid.uuid4())
-                    if "status" in mem_cols:
-                        mkw["status"] = "ACTIVE"
-                    if "is_active" in mem_cols:
-                        mkw["is_active"] = True
-                    db.add(TenantMember(**mkw))
+                    db.add(
+                        TenantMember(
+                            id=new_id(),
+                            user_id=user.id,
+                            tenant_id=platform.id,
+                            role_code="SUPER_ADMIN",
+                            status="ACTIVE",
+                        )
+                    )
                 else:
-                    mem.role_code = "SUPER_ADMIN"
-                    if "status" in mem_cols:
-                        mem.status = "ACTIVE"
-                    if "is_active" in mem_cols:
-                        mem.is_active = True
+                    mem.status = "ACTIVE"
+        return True
     except Exception as exc:
         print("ensure_super_admin error:", exc)
-    return True
-
+        return False
 
 def core_ns() -> types.SimpleNamespace:
     # ส่งฟังก์ชันและโมเดลทั้งหมดของไฟล์นี้ให้ Doctor_appointment.py ใช้ร่วมกัน
