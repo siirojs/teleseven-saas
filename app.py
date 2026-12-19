@@ -1541,7 +1541,7 @@ def _bootstrap_production_admin():
 
     try:
         user_cols = {c.name for c in User.__table__.columns}
-        mem_cols = {c.name for c in Membership.__table__.columns}
+        mem_cols = {c.name for c in TenantMember.__table__.columns}
         tenant_cols = {c.name for c in Tenant.__table__.columns}
 
         with db_session() as db:
@@ -1572,25 +1572,25 @@ def _bootstrap_production_admin():
             if platform is None:
                 platform = db.execute(select(Tenant)).scalars().first()
 
-            # 3) ผูกสิทธิ์ SUPER_ADMIN ในตาราง Membership
+            # 3) ผูกสิทธิ์ SUPER_ADMIN ในตาราง TenantMember
             if platform is not None:
                 mem = db.execute(
-                    select(Membership).where(
-                        Membership.user_id == user.id,
-                        Membership.tenant_id == platform.id,
+                    select(TenantMember).where(
+                        TenantMember.user_id == user.id,
+                        TenantMember.tenant_id == platform.id,
                     )
                 ).scalar_one_or_none()
                 if mem is None:
-                    mkw = {"user_id": user.id, "tenant_id": platform.id, "role": "SUPER_ADMIN"}
+                    mkw = {"user_id": user.id, "tenant_id": platform.id, "role_code": "SUPER_ADMIN"}
                     if "id" in mem_cols:
                         mkw["id"] = str(uuid.uuid4())
                     if "status" in mem_cols:
                         mkw["status"] = "ACTIVE"
                     if "is_active" in mem_cols:
                         mkw["is_active"] = True
-                    db.add(Membership(**mkw))
+                    db.add(TenantMember(**mkw))
                 else:
-                    mem.role = "SUPER_ADMIN"
+                    mem.role_code = "SUPER_ADMIN"
                     if "status" in mem_cols:
                         mem.status = "ACTIVE"
                     if "is_active" in mem_cols:
