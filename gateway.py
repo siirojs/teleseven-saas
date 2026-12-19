@@ -368,39 +368,45 @@ def render_reset_password_view(core, token: str) -> None:
     st.success("เปลี่ยนรหัสผ่านเรียบร้อยแล้ว กรุณาเข้าสู่ระบบด้วยรหัสผ่านใหม่ครับ")
     st.page_link(core.PAGES["login"], label="ไปที่หน้าเข้าสู่ระบบ")
 
-
 def render_forgot_password_box(core) -> None:
     """กล่อง 'ลืมรหัสผ่าน?' แสดงใต้ฟอร์มล็อกอิน (Self-Service ทางอีเมล)"""
+    msg_type, msg_text = None, None
     with st.expander("ลืมรหัสผ่าน?"):
         with st.form("gw_forgot_pw_form"):
             email = st.text_input("กรอกอีเมลที่ใช้สมัครสมาชิก")
             go = st.form_submit_button("ส่งลิงก์ตั้งรหัสผ่านใหม่ทางอีเมล")
 
-        if not go:
-            return
-        email = (email or "").strip().lower()
-        if "@" not in email:
-            st.error("กรุณากรอกรูปแบบอีเมลให้ถูกต้อง")
-            return
+        if go:
+            email = (email or "").strip().lower()
+            if "@" not in email:
+                msg_type, msg_text = "error", "กรุณากรอกรูปแบบอีเมลให้ถูกต้อง"
+            else:
+                from sqlalchemy import select
+                with core.db_session() as db:
+                    user = db.execute(select(core.User).where(core.User.email == email)).scalar_one_or_none()
+                    link = make_reset_link(user.id, user.password_hash or "") if user is not None else None
 
-        from sqlalchemy import select
-        with core.db_session() as db:
-            user = db.execute(select(core.User).where(core.User.email == email)).scalar_one_or_none()
-            link = make_reset_link(user.id, user.password_hash or "") if user is not None else None
+                if link:
+                    ok, reason = send_reset_email(email, link)
+                    if not ok and reason == "not_configured":
+                        msg_type, msg_text = "warning", "ระบบส่งอีเมลอัตโนมัติยังไม่เปิดใช้งาน กรุณาติดต่อเจ้าหน้าที่เพื่อขอลิงก์ตั้งรหัสผ่านใหม่ครับ"
 
-        if link:
-            ok, reason = send_reset_email(email, link)
-            if not ok and reason == "not_configured":
-                st.warning("ระบบส่งอีเมลอัตโนมัติยังไม่เปิดใช้งาน กรุณาติดต่อเจ้าหน้าที่เพื่อขอลิงก์ตั้งรหัสผ่านใหม่ครับ")
-                return
+                if msg_type is None:
+                    msg_type = "success"
+                    msg_text = (
+                        "📧 ระบบได้ส่งลิงก์สำหรับตั้งรหัสผ่านใหม่ไปยังอีเมลของท่านเรียบร้อยแล้ว "
+                        "(หากอีเมลนี้ลงทะเบียนอยู่ในระบบ)\n\n"
+                        "• กรุณาตรวจสอบกล่องจดหมายขาเข้า (Inbox) รวมถึงโฟลเดอร์จดหมายขยะ (Spam/Junk)\n"
+                        "• ลิงก์มีอายุการใช้งาน **15 นาที** และใช้ได้เพียงครั้งเดียว\n"
+                        "• หากไม่ได้รับอีเมลภายใน 5 นาที กรุณาติดต่อทีมงาน Teleseven เพื่อขอรับลิงก์ใหม่ครับ"
+                    )
 
-        st.success(
-            "📧 ระบบได้ส่งลิงก์สำหรับตั้งรหัสผ่านใหม่ไปยังอีเมลของท่านเรียบร้อยแล้ว "
-            "(หากอีเมลนี้ลงทะเบียนอยู่ในระบบ)\n\n"
-            "• กรุณาตรวจสอบกล่องจดหมายขาเข้า (Inbox) รวมถึงโฟลเดอร์จดหมายขยะ (Spam/Junk)\n"
-            "• ลิงก์มีอายุการใช้งาน **15 นาที** และใช้ได้เพียงครั้งเดียว\n"
-            "• หากไม่ได้รับอีเมลภายใน 5 นาที กรุณาติดต่อทีมงาน Teleseven เพื่อขอรับลิงก์ใหม่ครับ"
-        )
+    if msg_type == "error":
+        st.error(msg_text)
+    elif msg_type == "warning":
+        st.warning(msg_text)
+    elif msg_type == "success":
+        st.success(msg_text)
 
 def render_admin_password_reset(core, ctx: dict) -> None:
     """เครื่องมือสร้างลิงก์ตั้งรหัสผ่านใหม่ (เฉพาะ Platform Admin)"""
