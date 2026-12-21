@@ -13,9 +13,9 @@ services:
       - key: WEBSITE_URL
         value: https://www.teleseven.org
       - key: DEMO_MODE
-        value: "1"
-      - key: OPENMRS_ENABLED
         value: "0"
+      - key: OPENMRS_ENABLED
+        value: "1"
       - key: DATABASE_URL
         sync: false
       - key: SSO_SECRET
