@@ -29,6 +29,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from flask import Flask, Response, abort, flash, jsonify, redirect, render_template, request, session
+from flask import send_from_directory
 from markupsafe import Markup, escape
 from sqlalchemy import (Boolean, Column, DateTime, Integer, LargeBinary, MetaData, String, Table, Text,
                         create_engine, func, select, text)
@@ -1297,6 +1298,11 @@ try:
     init_db()
 except SQLAlchemyError as exc:
     print('WARNING: เตรียมฐานข้อมูลไม่สำเร็จ:', exc)
+
+@app.route('/call')
+@app.route('/call/')
+def vdo_call_page():
+    return send_from_directory(BASE_DIR / 'call', 'index.html')
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=int(os.getenv('PORT', '8000')), debug=not ON_RENDER)
