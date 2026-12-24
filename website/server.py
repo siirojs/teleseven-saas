@@ -299,6 +299,7 @@ DEFAULT_CONTENT = {
         'canonical_url': 'https://www.teleseven.org/', 'og_image': '', 'favicon': '',
     },
     'announcement': {'enabled': False, 'text': '', 'link': ''},
+        'reg_status': {'open': True, 'message': 'กำลังปรับปรุงระบบ กรุณาลงทะเบียนภายหลัง'},
     'nav': [
         {'label': 'ผู้รับบริการ', 'href': '#care'},
         {'label': 'คลินิกและโรงพยาบาล', 'href': '#partners:0'},
@@ -489,6 +490,9 @@ SCHEMA = [
         F('og_title', 'หัวข้อเมื่อแชร์ลิงก์ (Facebook / LINE)'), F('og_description', 'คำอธิบายเมื่อแชร์ลิงก์', 'textarea'),
         F('og_image', 'รูปเมื่อแชร์ลิงก์ (แนะนำ 1200×630)', 'image'),
         F('canonical_url', 'ที่อยู่หลักของเว็บไซต์'), F('favicon', 'ไอคอนบนแท็บเบราว์เซอร์', 'image')]},
+        {'key': 'reg_status', 'title': 'เปิด-ปิดการลงทะเบียน', 'icon': 'fa-user-lock', 'kind': 'object', 'fields': [
+        F('open', 'เปิดให้ลงทะเบียน (ติ๊กออก = ปิดรับลงทะเบียนชั่วคราว)', 'checkbox'),
+        F('message', 'ข้อความที่แสดงเมื่อปิดรับลงทะเบียน')]},
     {'key': 'announcement', 'title': 'แถบประกาศด้านบน', 'icon': 'fa-bullhorn', 'kind': 'object', 'fields': [
         F('enabled', 'แสดงแถบประกาศ', 'checkbox'), F('text', 'ข้อความประกาศ'), F('link', 'ลิงก์ (ถ้ามี)', help=LINK_HELP)]},
     {'key': 'nav', 'title': 'เมนูด้านบน', 'icon': 'fa-bars', 'kind': 'list', 'fields': [
@@ -845,13 +849,22 @@ def actor() -> str:
 # =============================================================================
 # 10. หน้าเว็บสาธารณะ
 # =============================================================================
+REG_CLOSED_MSG = 'กำลังปรับปรุงระบบ กรุณาลงทะเบียนภายหลัง'
+
+
+def reg_status() -> tuple[bool, str]:
+    rs = get_content().get('reg_status') or {}
+    return bool(rs.get('open', True)), (rs.get('message') or '').strip() or REG_CLOSED_MSG
+
+
 @app.get('/')
 def landing():
     c = get_content()
-    reg_types = [r for r in c.get('registration', []) if r.get('enabled')]
-    return render_template('landing.html', c=c, reg_types=reg_types, socials=social_links(c.get('social', {})),
-                           app_url=APP_URL, year=datetime.now(TZ_TH).year)
-
+    reg_open, reg_msg = reg_status()
+    reg_types = [r for r in c.get('registration', []) if r.get('enabled')] if reg_open else []
+    return render_template('landing.html', c=c, reg_types=reg_types, reg_open=reg_open, reg_msg=reg_msg,
+                           socials=social_links(c.get('social', {})), app_url=APP_URL,
+                           year=datetime.now(TZ_TH).year)
 def _legal(kind: str):
     c = get_content()
     lg = c.get('legal', {})
@@ -951,6 +964,10 @@ def api_login():
 
 @app.post('/api/register/patient')
 def api_register_patient():
+    is_open, closed_msg = reg_status()
+    if not is_open:
+        return jsonify(ok=False, code='REG_CLOSED', message=closed_msg), 403
+
     if rate_limited('register', 6, 600):
         return jsonify(ok=False, message='สมัครบ่อยเกินไป กรุณารอสักครู่'), 429
     d = request.get_json(silent=True) or {}
@@ -998,6 +1015,10 @@ def api_register_patient():
 
 @app.post('/api/register/partner')
 def api_register_partner():
+    is_open, closed_msg = reg_status()
+    if not is_open:
+        return jsonify(ok=False, code='REG_CLOSED', message=closed_msg), 403
+
     if rate_limited('partner', 5, 600):
         return jsonify(ok=False, message='ส่งใบสมัครบ่อยเกินไป กรุณารอสักครู่'), 429
     f = request.form

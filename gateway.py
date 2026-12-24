@@ -13,6 +13,7 @@ import os
 import time
 from typing import Any, Optional
 import partner_finance as pf
+from sqlalchemy import text as sa_text
 from sqlalchemy.orm import DeclarativeBase
 class GBase(DeclarativeBase):
     pass
@@ -208,8 +209,26 @@ def _patient_form(core) -> None:
     start_session(core, ctx)
     st.switch_page(core.PAGES["portal"])
 
+REG_CLOSED_DEFAULT = 'กำลังปรับปรุงระบบ กรุณาลงทะเบียนภายหลัง'
+
+
+def registration_status(core) -> tuple[bool, str]:
+    """อ่านสวิตช์เปิด-ปิดการลงทะเบียนจากหลังบ้านเว็บไซต์ (ตาราง site_settings ในฐานข้อมูลเดียวกัน)"""
+    try:
+        with core.db_session() as db:
+            row = db.execute(sa_text("SELECT value FROM site_settings WHERE key = 'content'")).first()
+        rs = (json.loads(row[0]) if row and row[0] else {}).get('reg_status') or {}
+        return bool(rs.get('open', True)), (rs.get('message') or '').strip() or REG_CLOSED_DEFAULT
+    except Exception:
+        return True, REG_CLOSED_DEFAULT
 
 def _register_view(core) -> None:
+    is_open, closed_msg = registration_status(core)
+    if not is_open:
+        st.warning('🔒 ' + closed_msg)
+        _button('เข้าสู่ระบบ (สำหรับผู้มีบัญชีแล้ว)', key='gw_to_login_closed', on_click=_set_mode, args=('login',))
+        return
+
     """หน้าลงทะเบียนผู้ป่วยและพาร์ทเนอร์ทั้ง 9 ประเภท"""
     type_options = {"patient": "ผู้ป่วยทั่วไป"} | {
         k: v["label"] for k, v in pf.PARTNER_TYPES.items()

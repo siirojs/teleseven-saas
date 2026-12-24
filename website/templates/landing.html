@@ -227,6 +227,8 @@ footer a:hover{color:#fff}
   .modal-card{padding:28px 20px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none !important;scroll-behavior:auto !important}}
+.reg-closed{padding:14px 16px;background:#FFF4E5;color:#7A4100;border-radius:10px;font-size:.88rem;line-height:1.6}
+.reg-closed b{display:block;margin-bottom:2px}
 </style>
 </head>
 {% set annc = c.announcement.enabled and c.announcement.text %}
@@ -249,17 +251,21 @@ footer a:hover{color:#fff}
     <a class="logo" href="#top" aria-label="{{ c.general.site_name }} หน้าแรก">{{ logo_block() }}</a>
     <div class="nav-actions">
       <a class="signin" href="#login">เข้าสู่ระบบ</a>
-      <div class="dropdown" id="regDrop">
+            <div class="dropdown" id="regDrop">
         <button type="button" class="btn btn-primary btn-sm" data-toggle-drop aria-haspopup="true" aria-expanded="false">
           ลงทะเบียน <svg class="dd-caret" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
         </button>
         <div class="drop-menu" role="menu">
+          {% if reg_open %}
           <div class="drop-head">เลือกประเภทผู้ใช้งาน</div>
           {% for r in reg_types %}
           <button type="button" class="reg-item" data-reg="{{ r.code }}" role="menuitem">
             <span class="reg-ico">{{ r.icon|svg_icon }}</span><span><b>{{ r.label }}</b><small>{{ r.desc }}</small></span>
           </button>
           {% endfor %}
+          {% else %}
+          <div class="reg-closed"><b>🔒 ปิดรับลงทะเบียนชั่วคราว</b>{{ reg_msg }}</div>
+          {% endif %}
         </div>
       </div>
       <button class="menu-btn" id="menuBtn" type="button" aria-label="เปิดเมนู" aria-expanded="false" aria-controls="mobileMenu">
@@ -616,6 +622,11 @@ footer a:hover{color:#fff}
 (function () {
   var CSRF = document.querySelector('meta[name="csrf-token"]').content;
   var REG = {{ reg_types|tojson }};
+  var REG_OPEN = {{ reg_open|tojson }};
+  var REG_MSG = {{ reg_msg|tojson }};
+  var REG_MODALS = ['m-choose', 'm-patient', 'm-partner'];
+  function regClosed() { alertBox('ปิดรับลงทะเบียนชั่วคราว', REG_MSG, false, false); }
+
   var q = function (s) { return document.querySelector(s); };
   var nav = q('#nav'), drop = q('#regDrop'), menuBtn = q('#menuBtn'), mobileMenu = q('#mobileMenu');
   window.addEventListener('scroll', function () { nav.classList.toggle('scrolled', window.scrollY > 10); });
@@ -635,6 +646,7 @@ footer a:hover{color:#fff}
   }
 
   function openModal(id) {
+    if (!REG_OPEN && REG_MODALS.indexOf(id) >= 0) { regClosed(); return; }
     document.querySelectorAll('.modal.show').forEach(function (m) { m.classList.remove('show'); });
     var m = document.getElementById(id);
     if (!m) return;
@@ -666,6 +678,7 @@ footer a:hover{color:#fff}
   }
 
   function selectReg(code) {
+    if (!REG_OPEN) { closeMenus(); regClosed(); return; }
     closeMenus();
     var r = REG.find(function (x) { return x.code === code; });
     if (!r) { openModal('m-choose'); return; }
