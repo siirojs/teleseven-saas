@@ -7,3 +7,4 @@ requests>=2.32
 stripe
 psycopg[binary]>=3.1
 reportlab
+PyJWT>=2.8

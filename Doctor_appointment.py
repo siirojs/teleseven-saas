@@ -1000,6 +1000,7 @@ def render_my_appointments(core, ctx, scope, key: str) -> None:
                        + (f' · เลื่อนนัดแล้ว {r["reschedule_count"]} ครั้ง' if r['reschedule_count'] else ''))
             if r.get('receipt_url'):
                 st.link_button('📄 พิมพ์หลักฐานการชำระเงิน (e-Slip)', r['receipt_url'])
+                core.vc.entry_button(core, r['id'], r['starts_at'], r['mode'], f'{key}_vc_{r["id"]}')
             if r['code'] != 'CONFIRMED':
                 st.info('คลินิกเช็กอินแล้ว กรุณารอแพทย์เรียกเข้าห้องตรวจ')
                 continue
@@ -1153,9 +1154,10 @@ def _action_panel(core, ctx, scope, rows: list[dict], key: str) -> None:
     labels = {r['id']: f'{r["time"]} · {r["patient_name"]} · HN {r["hn"]} · {STATUS[r["code"]][0]}' for r in items}
     sel = st.selectbox('เลือกนัด', list(labels), format_func=labels.get, key=key + '_sel')
     r = next(x for x in items if x['id'] == sel)
-    st.markdown(f'<div class="da-card">{pill(r["code"])} &nbsp; <b>{esc(r["patient_name"])}</b> · HN {esc(r["hn"])} · '
+    st.markdown(f'<div class="da-card">{pill(r["code"])} &nbsp; <b>{esc(r["patient_name"])}</b> · HN {esc(r["hn"])} · '        
                 f'☎ {esc(r["phone"]) or "-"}<br>{esc(r["visit_label"])} · {esc(r["mode_label"])} · '
                 f'{esc(r["doctor_name"])}<br>อาการ: {esc(r["symptoms"]) or "-"}</div>', unsafe_allow_html=True)
+    core.vc.entry_button(core, r['id'], r['starts_at'], r['mode'], f'{key}_vc_{r["id"]}', '🎥 เปิดห้องตรวจออนไลน์')
     if scope['kind'] == 'DOCTOR' and r['provider_id'] in scope['provider_ids']:
         with core.db_session() as db:
             pay = db.execute(select(core.Payment).where(

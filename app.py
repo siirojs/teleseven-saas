@@ -37,6 +37,7 @@ import streamlit as st
 import gateway as gw
 import partner_finance as pf
 import accounting as acc
+import vdo_call as vc
 from sqlalchemy import (
     Boolean,
     Column,
@@ -452,7 +453,8 @@ class EmrSyncLog(Mixin, Base):
 # 4. การเชื่อมต่อฐานข้อมูล (ตารางของ app.py + Doctor_appointment.py)
 # =============================================================================
 def _all_metadata() -> list:
-    return [Base.metadata, da.DBase.metadata, gw.GBase.metadata, pf.PBase.metadata, acc.ABase.metadata]
+    return [Base.metadata, da.DBase.metadata, gw.GBase.metadata, pf.PBase.metadata, acc.ABase.metadata,
+            vc.VBase.metadata]
 
 @st.cache_resource(show_spinner='กำลังเตรียมระบบ...')
 def get_db():
@@ -2268,7 +2270,9 @@ def doctor_appointments(ctx: dict, provider: Provider, tenant: Tenant) -> None:
     appt_id = st.selectbox('เลือกนัด', list(labels), format_func=labels.get)
     appt = next(a for a, _ in open_appts if a.id == appt_id)
     st.info(f'อาการที่ผู้ป่วยแจ้ง: {appt.symptoms or "-"}')
-    st.caption('ห้องวิดีโอคอลจริงจะเชื่อมกับผู้ให้บริการวิดีโอในเฟสถัดไป')
+    vc.entry_button(core_ns(), appt.id, appt.starts_at, appt.consult_mode, 'vc_doc_' + appt.id,
+                    '🎥 เปิดห้องตรวจออนไลน์')
+
     allergies = emr_doctor_panel(ctx, appt)
 
     diagnosis = st.text_input('การวินิจฉัย / Assessment', key='dx_' + appt_id)
@@ -2295,8 +2299,8 @@ def doctor_appointments(ctx: dict, provider: Provider, tenant: Tenant) -> None:
         if ok:
             _, emr_msg = emr_push_encounter(appt_id)
             msg = f'{msg} · OpenMRS: {emr_msg}'
+            vc.close_for_appointment(core_ns(), ctx, appt_id)
         flash(ok, msg)
-
 
 # ---------------- คลินิก ----------------
 def clinic_portal(ctx: dict) -> None:
@@ -2677,6 +2681,9 @@ def page_backoffice() -> None:
         return
     acc.render_backoffice(core_ns(), ctx)
 
+def page_vdo() -> None:
+    vc.render_page(core_ns())
+
 def page_appointments() -> None:
     if not st.session_state.get('ctx') and st.query_params.get('payment') == 'success':
         sid = st.query_params.get('session_id')
@@ -2771,6 +2778,9 @@ def render_sidebar(ctx: dict) -> None:
         st.page_link(PAGES['portal'], label='พื้นที่ทำงานของฉัน', icon='🧭')
         if ROLE_PORTAL.get(ctx['role']) not in ('PHARMACY', 'PARTNER'):
             st.page_link(PAGES['appointments'], label='ตารางนัดหมาย', icon='📅')
+        if ROLE_PORTAL.get(ctx['role']) in ('PATIENT', 'DOCTOR', 'CLINIC'):
+            st.page_link(PAGES['vdo'], label='ห้องตรวจออนไลน์', icon='🎥')
+
         if ctx['role'] in pf.PARTNER_ROLES:
             st.page_link(PAGES['account'], label='บัญชีและรายได้ของฉัน', icon='💼')
             if ctx['role'] == 'SUPER_ADMIN':
@@ -2821,6 +2831,8 @@ def main() -> None:
         'appointments': st.Page(page_appointments, title='ตารางนัดหมาย', icon='📅', url_path='appointments'),
         'account': st.Page(page_account, title='บัญชีและรายได้ของฉัน', icon='💼', url_path='account'),
         'backoffice': st.Page(page_backoffice, title='ระบบบัญชีและการเงิน', icon='📊', url_path='backoffice'),
+        'vdo': st.Page(page_vdo, title='ห้องตรวจออนไลน์', icon='🎥', url_path='vdo'),
+
     })
     _bootstrap_production_admin()
     page = st.navigation(list(PAGES.values()), position='hidden')
