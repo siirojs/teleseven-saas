@@ -47,8 +47,8 @@ def logo_svg(variant: str = 'color') -> str:
             f'stroke-linejoin="round">{_MARK}</g>'
             f'<text x="92" y="45" fill="{word}" font-family="{FONT}" font-size="34" font-weight="800" '
             'textLength="180" lengthAdjust="spacingAndGlyphs">Teleseven</text>'
-            f'<text x="94" y="68" fill="{sub}" font-family="{FONT}" font-size="14" font-weight="600" '
-            'letter-spacing="5" textLength="96" lengthAdjust="spacing">HEALTH</text></svg>')
+            f'<text x="94" y="70" fill="{sub}" font-family="{FONT}" font-size="17" font-weight="800" '
+            'letter-spacing="5" textLength="112" lengthAdjust="spacing">HEALTH</text></svg>')
 
 
 def favicon_svg() -> str:
