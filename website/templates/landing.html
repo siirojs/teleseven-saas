@@ -13,8 +13,7 @@
 {% if c.general.og_image %}<meta property="og:image" content="{{ request.url_root.rstrip('/') }}{{ media_url(c.general.og_image) }}">{% endif %}
 <meta name="theme-color" content="#4B2FD6">
 <meta name="csrf-token" content="{{ csrf_token() }}">
-{% if c.general.favicon %}<link rel="icon" href="{{ media_url(c.general.favicon) }}">
-{% else %}<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%234B2FD6'/%3E%3Cpath d='M28 16h8v12h12v8H36v12h-8V36H16v-8h12z' fill='white'/%3E%3C/svg%3E">{% endif %}
+{% if c.general.favicon %}<link rel="icon" href="{{ media_url(c.general.favicon) }}">{% else %}{{ FAVICON_TAGS }}{% endif %}
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Noto+Serif+Thai:wght@500;600;700&display=swap" rel="stylesheet">
@@ -238,9 +237,9 @@ footer a:hover{color:#fff}
 <div class="annc">{% if c.announcement.link %}<a href="{{ c.announcement.link|safe_href }}">{{ c.announcement.text }} →</a>{% else %}{{ c.announcement.text }}{% endif %}</div>
 {% endif %}
 
-{% macro logo_block() %}
-  {% if c.general.logo %}<img src="{{ media_url(c.general.logo) }}" alt="{{ c.general.site_name }}">
-  {% else %}<b>{{ c.general.logo_part1 }}<span>{{ c.general.logo_part2 }}</span></b>{% if c.general.logo_sub %}<small>{{ c.general.logo_sub }}</small>{% endif %}{% endif %}
+{% macro logo_block(variant='color', h=40) %}
+  {% if c.general.logo and variant == 'color' %}<img src="{{ media_url(c.general.logo) }}" alt="{{ c.general.site_name }}" style="height:{{ h }}px;width:auto">
+  {% else %}{{ brand_logo(variant, h) }}{% endif %}
 {% endmacro %}
 
 <div class="nav-wrap">
@@ -471,7 +470,7 @@ footer a:hover{color:#fff}
     {% set ct = c.contact %}
     <div class="foot-grid">
       <div>
-        <a class="logo" href="#top">{{ logo_block() }}</a>
+        <a class="logo" href="#top">{{ logo_block('white', 40) }}</a>
         <p>{{ c.footer.about }}</p>
         {% if ct.company_name or ct.address or ct.email or ct.phone or ct.line_id or ct.hours %}
         <p style="margin-top:12px">

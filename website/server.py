@@ -796,6 +796,31 @@ app.jinja_env.globals.update(csrf_token=csrf_token, media_url=media_url, KIND_LA
 app.jinja_env.filters.update(safe_href=safe_href, css_color=css_color, youtube_id=youtube_id, nl2br=nl2br,
                              th_time=th_time, svg_icon=svg_icon)
 
+def brand_logo(variant: str = 'color', height: int = 44, center: bool = False) -> Markup:
+    name = 'teleseven-logo-white.svg' if variant == 'white' else 'teleseven-logo-light.svg'
+    style = f'height:{int(height)}px;width:auto;display:block' + (';margin:0 auto' if center else '')
+    return Markup(f'<img src="/static/brand/{name}" alt="Teleseven HEALTH" style="{style}">')
+
+
+FAVICON_TAGS = Markup('<link rel="icon" type="image/svg+xml" href="/static/brand/favicon.svg">'
+                      '<meta name="theme-color" content="#231158">')
+app.jinja_env.globals.update(brand_logo=brand_logo, FAVICON_TAGS=FAVICON_TAGS)
+
+
+@app.get('/favicon.ico')
+def favicon_ico():
+    return redirect('/static/brand/favicon.svg', 301)
+
+
+@app.after_request
+def _inject_favicon(resp):
+    """ใส่ favicon ให้ทุกหน้า HTML ที่ยังไม่มี (หน้านโยบาย ข้อกำหนด หลังบ้าน)"""
+    if resp.mimetype == 'text/html' and not resp.direct_passthrough:
+        body = resp.get_data(as_text=True)
+        if 'rel="icon"' not in body and '</head>' in body:
+            resp.set_data(body.replace('</head>', str(FAVICON_TAGS) + '</head>', 1))
+    return resp
+
 # =============================================================================
 # 9. ความปลอดภัย
 # =============================================================================

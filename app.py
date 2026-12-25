@@ -58,7 +58,9 @@ from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 import Doctor_appointment as da
 
-st.set_page_config(page_title='Teleseven: Health@7/24', page_icon='🩺', layout='wide')
+import brand
+st.set_page_config(page_title='Teleseven: Health@7/24', page_icon=brand.FAVICON, layout='wide')
+
 
 
 # =============================================================================
@@ -1773,8 +1775,8 @@ def render_topnav(ctx: dict | None) -> None:
         right = ('<a class="t7-link" href="/login" target="_self">เข้าสู่ระบบ</a>'
                  + _a('/login?tab=register', 'ลงทะเบียน', 't7-btn-primary'))
     st.markdown(f'<div class="t7-nav"><div class="t7-links">{links}</div>'
-                f'<a class="t7-logo" href="{w}/" target="_self"><b>Tele<span>seven</span></b>'
-                f'<small>HEALTH@7/24</small></a><div class="t7-act">{right}</div></div>',
+                f'<a class="t7-logo" href="{w}/" target="_self" aria-label="Teleseven HEALTH หน้าแรก">'
+                f'{brand.img(brand.LOGO_COLOR, 44)}</a><div class="t7-act">{right}</div></div>',
                 unsafe_allow_html=True)
 
 
@@ -1867,8 +1869,8 @@ def page_home() -> None:
     w = WEBSITE_URL
     year = datetime.now(TZ_TH).year
     st.markdown(
-        f'<div class="t7-foot"><a class="t7-logo" href="{w}/" target="_self"><b>Tele<span>seven</span></b>'
-        '<small>HEALTH@7/24</small></a><div>'
+        f'<div class="t7-foot"><a class="t7-logo" href="{w}/" target="_self">'
+        f'{brand.img(brand.LOGO_WHITE, 40)}</a><div>'
         f'<a href="{w}/privacy" target="_self">นโยบายความเป็นส่วนตัว</a>'
         f'<a href="{w}/terms" target="_self">ข้อกำหนดการใช้บริการ</a>'
         f'<a href="{w}/#faq" target="_self">คำถามที่พบบ่อย</a></div>'
@@ -2772,7 +2774,7 @@ def _on_switch() -> None:
 
 def render_sidebar(ctx: dict) -> None:
     with st.sidebar:
-        st.markdown('<div class="t7-side-logo"><b>Tele<span>seven</span></b><small>HEALTH@7/24</small></div>',
+        st.markdown('<div class="t7-side-logo">' + brand.img(brand.LOGO_COLOR, 38) + '</div>',
                     unsafe_allow_html=True)
         st.page_link(PAGES['home'], label='หน้าแรก', icon='🏠')
         st.page_link(PAGES['portal'], label='พื้นที่ทำงานของฉัน', icon='🧭')

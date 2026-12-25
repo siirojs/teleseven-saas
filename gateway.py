@@ -13,6 +13,7 @@ import os
 import time
 from typing import Any, Optional
 import partner_finance as pf
+import brand
 from sqlalchemy import text as sa_text
 from sqlalchemy.orm import DeclarativeBase
 class GBase(DeclarativeBase):
