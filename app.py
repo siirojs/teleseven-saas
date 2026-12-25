@@ -1040,7 +1040,7 @@ def omrs_call(method: str, url: str, **kwargs) -> dict:
         raise OpenMRSError('ยังไม่ได้เปิดใช้การเชื่อมต่อระบบเวชระเบียนบนเซิร์ฟเวอร์นี้')
     try:
         resp = requests.request(method, url, auth=(OPENMRS_USER, OPENMRS_PASSWORD), timeout=OMRS_TIMEOUT,
-                                headers={'Accept': 'application/json'}, **kwargs)
+                                headers={'Accept': 'application/json', **({'CF-Access-Client-Id': os.getenv('CF_ACCESS_CLIENT_ID', '').strip(), 'CF-Access-Client-Secret': os.getenv('CF_ACCESS_CLIENT_SECRET', '').strip()} if os.getenv('CF_ACCESS_CLIENT_ID') and os.getenv('CF_ACCESS_CLIENT_SECRET') else {})}, **kwargs)
     except requests.Timeout as exc:
         raise OpenMRSError('ระบบเวชระเบียนตอบช้าเกินไป กรุณาลองใหม่อีกครั้ง') from exc
     except requests.RequestException as exc:
