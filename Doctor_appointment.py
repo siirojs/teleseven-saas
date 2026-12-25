@@ -782,7 +782,7 @@ def render_booking(core, ctx, scope, key: str) -> None:
             return
         pmap = {p.user_id: p for p in patients}
         patient_user_id = st.selectbox('ผู้ป่วย', list(pmap), key=key + '_patient',
-                                       format_func=lambda u: f'{pmap[u].full_name} · {pmap[u].email}')
+                                       format_func=lambda u: f'{pmap[u].full_name} · T7-{str(pmap[u].id)[:6].upper()}')
         patient_id = pmap[patient_user_id].id
         st.caption('การเข้าถึงข้อมูลผู้ป่วยถูกบันทึกใน Audit log (PDPA)')
     else:
