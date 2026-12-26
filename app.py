@@ -1684,7 +1684,7 @@ BRAND_CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Noto+Serif+Thai:wght@500;600;700&display=swap');
 :root{--t7-ink:#1C1645;--t7-brand:#4B2FD6;--t7-dark:#3A21B8;--t7-soft:#F3F2F8;--t7-line:#E4E2EE;--t7-muted:#5D5A72}
-header[data-testid="stHeader"],[data-testid="stToolbar"],[data-testid="stDecoration"],#MainMenu,footer{display:none !important}
+header[data-testid="stHeader"]{background:transparent !important}[data-testid="stToolbar"],[data-testid="stDecoration"],#MainMenu,footer{display:none !important}
 .stApp{background:#fff}
 .stApp,.stMarkdown,.stMarkdown p,.stMarkdown li,label,input,textarea,.stButton button,.stFormSubmitButton button,
 [data-testid="stMetricValue"],[data-testid="stMetricLabel"],[data-testid="stCaptionContainer"]{font-family:'IBM Plex Sans Thai',system-ui,sans-serif !important}
