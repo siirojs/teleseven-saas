@@ -59,7 +59,8 @@ from sqlalchemy.orm import DeclarativeBase, sessionmaker
 import Doctor_appointment as da
 
 import brand
-st.set_page_config(page_title='Teleseven: Health@7/24', page_icon=brand.FAVICON, layout='wide', initial_sidebar_state='expanded')
+st.set_page_config(page_title='Teleseven: Health@7/24', page_icon=brand.FAVICON, layout='wide',
+                   initial_sidebar_state='expanded')
 
 
 
@@ -1684,7 +1685,12 @@ BRAND_CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Noto+Serif+Thai:wght@500;600;700&display=swap');
 :root{--t7-ink:#1C1645;--t7-brand:#4B2FD6;--t7-dark:#3A21B8;--t7-soft:#F3F2F8;--t7-line:#E4E2EE;--t7-muted:#5D5A72}
-header[data-testid="stHeader"]{background:transparent !important}[data-testid="stToolbar"],[data-testid="stDecoration"],#MainMenu,footer{display:none !important}
+header[data-testid="stHeader"]{background:transparent !important;height:0 !important;min-height:0 !important}
+[data-testid="stToolbar"],[data-testid="stDecoration"],[data-testid="stStatusWidget"],#MainMenu,footer{display:none !important}
+[data-testid="stSidebarCollapseButton"],[data-testid="stSidebarCollapsedControl"],[data-testid="stExpandSidebarButton"]{display:none !important}
+.st-key-t7_sbopen{position:fixed;top:16px;left:16px;z-index:1000;width:auto !important}
+.st-key-t7_sbopen button{background:#fff !important;color:#231158 !important;border:1px solid #E4E2EE !important;box-shadow:0 6px 18px rgba(28,22,69,.15)}
+.st-key-t7_sbclose button{width:100%;background:transparent !important;color:#231158 !important;border:1px solid #E4E2EE !important}
 .stApp{background:#fff}
 .stApp,.stMarkdown,.stMarkdown p,.stMarkdown li,label,input,textarea,.stButton button,.stFormSubmitButton button,
 [data-testid="stMetricValue"],[data-testid="stMetricLabel"],[data-testid="stCaptionContainer"]{font-family:'IBM Plex Sans Thai',system-ui,sans-serif !important}
@@ -2771,25 +2777,43 @@ def _on_switch() -> None:
     with db_session() as db:
         st.session_state['ctx'] = build_ctx(db, st.session_state['ctx']['user_id'], key)
 
+SIDEBAR_OPEN_CSS = ('<style>section[data-testid="stSidebar"]{display:block !important;transform:none !important;'
+                    'margin-left:0 !important;visibility:visible !important;width:280px !important;'
+                    'min-width:280px !important;max-width:280px !important}</style>')
+
+
+def _toggle_sidebar() -> None:
+    st.session_state['t7_sidebar_open'] = not st.session_state.get('t7_sidebar_open', True)
+
+
+def render_sidebar_area(ctx: dict) -> None:
+    """แสดง sidebar พร้อมปุ่มซ่อน หรือแสดงปุ่ม ☰ เมนู เมื่อซ่อนอยู่"""
+    if st.session_state.get('t7_sidebar_open', True):
+        st.markdown(SIDEBAR_OPEN_CSS, unsafe_allow_html=True)
+        render_sidebar(ctx)
+    else:
+        with st.container(key='t7_sbopen'):
+            st.button('☰ เมนู', key='t7_sb_open_btn', on_click=_toggle_sidebar, help='แสดงเมนูด้านข้าง')
 
 def render_sidebar(ctx: dict) -> None:
     with st.sidebar:
+        with st.container(key='t7_sbclose'):
+            st.button('« ซ่อนเมนู', key='t7_sb_close_btn', on_click=_toggle_sidebar)
         st.markdown('<div class="t7-side-logo">' + brand.img(brand.LOGO_COLOR, 38) + '</div>',
                     unsafe_allow_html=True)
+        portal = ROLE_PORTAL.get(ctx['role'])
         st.page_link(PAGES['home'], label='หน้าแรก', icon='🏠')
         st.page_link(PAGES['portal'], label='พื้นที่ทำงานของฉัน', icon='🧭')
-        if ROLE_PORTAL.get(ctx['role']) not in ('PHARMACY', 'PARTNER'):
+        if portal not in ('PHARMACY', 'PARTNER'):
             st.page_link(PAGES['appointments'], label='ตารางนัดหมาย', icon='📅')
-        if ROLE_PORTAL.get(ctx['role']) in ('PATIENT', 'DOCTOR', 'CLINIC'):
+        if portal in ('PATIENT', 'DOCTOR', 'CLINIC') and 'vdo' in PAGES:
             st.page_link(PAGES['vdo'], label='ห้องตรวจออนไลน์', icon='🎥')
-
-        if ctx['role'] in pf.PARTNER_ROLES:
+        if ctx['role'] in pf.PARTNER_ROLES and 'account' in PAGES:
             st.page_link(PAGES['account'], label='บัญชีและรายได้ของฉัน', icon='💼')
-            if ctx['role'] == 'SUPER_ADMIN':
-                st.page_link(PAGES['backoffice'], label='ระบบบัญชีและการเงิน', icon='📊')
-        if ctx['role'] == 'SUPER_ADMIN':    
+        if ctx['role'] == 'SUPER_ADMIN' and 'backoffice' in PAGES:
             st.page_link(PAGES['backoffice'], label='ระบบบัญชีและการเงิน', icon='📊')
         st.divider()
+
         st.markdown(f'**{ctx["full_name"]}**')
         st.caption(f'{ROLE_LABEL.get(ctx["role"], ctx["role"])} · {ctx["tenant_name"]}')
         if len(ctx['memberships']) > 1:
@@ -2811,7 +2835,6 @@ def render_sidebar(ctx: dict) -> None:
         else:
             st.caption(('🟢 ระบบเวชระเบียน: พร้อมใช้งาน' if online else '🔴 ระบบเวชระเบียน: ไม่พร้อมใช้งาน')
                        + (' · ' + OPENMRS_URL if is_admin else ''))
-
         if ALLOW_RESET or is_admin:
             with st.expander('เครื่องมือนักพัฒนา'):
                 st.caption('ฐานข้อมูล: ' + ('SQLite · ' + DB_PATH.name if IS_SQLITE else 'PostgreSQL'))
@@ -2843,7 +2866,7 @@ def main() -> None:
     if page.url_path != 'login':
         render_topnav(ctx)
         if ctx:
-            render_sidebar(ctx)
+            render_sidebar_area(ctx)
     page.run()
     gw.flush_cookie_ops(ON_RENDER)
 
