@@ -59,7 +59,7 @@ from sqlalchemy.orm import DeclarativeBase, sessionmaker
 import Doctor_appointment as da
 
 import brand
-st.set_page_config(page_title='Teleseven: Health@7/24', page_icon=brand.FAVICON, layout='wide')
+st.set_page_config(page_title='Teleseven: Health@7/24', page_icon=brand.FAVICON, layout='wide', initial_sidebar_state='expanded')
 
 
 
