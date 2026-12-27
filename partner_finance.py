@@ -1285,7 +1285,26 @@ def render_partner_account(core, ctx: dict) -> None:
                 _save_doc(db, tenant.id, ctx['user_id'], 'extra', dl.strip(), up)
             core.flash(True, 'ส่งเอกสารแล้ว')
 
-
+    with tabs['ค่าบริการซอฟต์แวร์ (SaaS)']:
+        import accounting as acc
+        st.markdown('### รายการค่าบริการระบบและซอฟต์แวร์ (Subscription)')
+        with core.db_session() as db:
+            invs = db.execute(select(acc.SaasInvoice).where(acc.SaasInvoice.tenant_id == tenant.id)
+                              .order_by(acc.SaasInvoice.period.desc())).scalars().all()
+        if not invs:
+            st.info('ยังไม่มีใบแจ้งหนี้ค่าบริการซอฟต์แวร์')
+        else:
+            for inv in invs:
+                with st.container(border=True):
+                    c1, c2, c3 = st.columns([2, 1, 1])
+                    c1.markdown(f'**งวด {acc.th_month(inv.period)}** · เลขที่: `{inv.invoice_no}`')
+                    c2.markdown(f'**ยอดรวม:** {core.baht(inv.total)}')
+                    c3.markdown(f'**สถานะ:** <span style="color:{"green" if inv.status=="PAID" else "orange"}">'
+                                f'{"ชำระแล้ว" if inv.status=="PAID" else "รอชำระ"}</span>', unsafe_allow_html=True)
+                    st.caption(f'ค่าบริการ: {inv.amount:,.2f} · VAT: {inv.vat:,.2f} · หัก ณ ที่จ่าย: {inv.wht:,.2f}')
+                    if inv.status == 'ISSUED':
+                        st.info('ท่านสามารถชำระผ่านการหักจากยอดเงินรอโอนในระบบ หรือโอนเข้าบัญชีบริษัทแล้วแจ้งหลักฐานได้ที่เจ้าหน้าที่')
+    
 # =============================================================================
 # 6. หลังบ้าน admin
 # =============================================================================

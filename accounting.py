@@ -508,7 +508,7 @@ def tb_rows(db, start, end) -> list[dict]:
 
 
 def pnl(db, start, end) -> dict:
-    b = lambda codes: pf.ledger_balance(db, codes, start=start, end=end)
+    b = lambda codes: pf.ledger_balance(db, codes, start=start, end=end, exclude=('YEAR_END',))
     rev = {a: -b((a,)) for a in ('4110', '4120', '4130')}
     contra = b(('4910',))
     exp = {a: b((a,)) for a in COA if a.startswith('5')}
@@ -579,7 +579,7 @@ def render_dashboard(core) -> None:
     since = min(s12, pstart)
     cur_start, _ = pf.period_bounds(month_keys(core, 1)[0])
     with core.db_session() as db:
-        b = lambda codes, **kw: pf.ledger_balance(db, codes, **kw)
+        b = lambda codes, **kw: pf.ledger_balance(db, codes, exclude=('YEAR_END',), **kw)
         cash = b(('1110', '1111'))
         payables = -b(PAYABLE_CODES)
         tax_due = -b(('2131', '2132', '2141')) - b(('1160',))
@@ -591,7 +591,8 @@ def render_dashboard(core) -> None:
         gmv_e = db.execute(select(JE.entry_date, JE.gross_amount, JE.event, JE.source_id)
                            .where(JE.event.in_(GMV_EVENTS), JE.entry_date >= since)).all()
         rev_l = db.execute(select(JL.debit, JL.credit, JE.entry_date, JE.partner_type).join(JE, JE.id == JL.entry_id)
-                           .where(JL.account_code.in_(REV_CODES), JE.entry_date >= since)).all()
+                           .where(JL.account_code.in_(REV_CODES), JE.entry_date >= since,
+                                  JE.event != 'YEAR_END')).all()
         claims = db.execute(select(Claim)).scalars().all()
         tnames = dict(db.execute(select(core.Tenant.id, core.Tenant.name)).all())
         banks_p = db.execute(select(func.count()).select_from(pf.BankAccount).where(pf.BankAccount.status == 'PENDING')).scalar_one()
@@ -1140,6 +1141,15 @@ def render_close(core, ctx) -> None:
                     per.status, per.note = 'OPEN', reason.strip()
                     core.audit(db, ctx['user_id'], None, 'ACC_PERIOD_REOPEN', 'period', key, reason)
                 core.flash(True, 'เปิดงวดแล้ว')
+                st.divider()
+    st.markdown('**ปิดบัญชีสิ้นปี · โอนรายได้และค่าใช้จ่ายทั้งปีเข้ากำไรสะสม (3200)**')
+    st.caption('ลำดับที่ถูกต้อง: กระทบยอดเดือน ธ.ค. ครบ 5 ขั้น → ปิดบัญชีสิ้นปี → กดปิดงวด ธ.ค. · ทำได้ปีละครั้ง')
+    years = sorted({int(k[:4]) for k in month_keys(core, 24)}, reverse=True)
+    a, b = st.columns([1, 2])
+    ye = a.selectbox('ปีบัญชี', years, format_func=lambda y: f'พ.ศ. {y + 543}', key='acc_ye_year')
+    ok_ye = b.checkbox('ยืนยันว่าบันทึกรายได้และค่าใช้จ่ายของปีนี้ครบแล้ว', key='acc_ye_ok')
+    if st.button('ปิดบัญชีสิ้นปี', type='primary', disabled=not ok_ye, key='acc_ye_go'):
+        core.flash(*year_end_close(core, ctx, ye))
 
 
 def render_export(core, ctx) -> None:
@@ -1270,3 +1280,32 @@ def render_backoffice(core, ctx) -> None:
         render_export(core, ctx)
     with tabs[8]:
         render_settings(core, ctx)
+
+pf.EVENT_LABEL.setdefault('YEAR_END', 'ปิดบัญชีสิ้นปี')
+
+
+def year_end_close(core, ctx, year: int) -> tuple[bool, str]:
+    """ปิดบัญชีสิ้นปี: โอนรายได้และค่าใช้จ่ายทั้งปีเข้ากำไรสะสม (3200)"""
+    start, _ = pf.period_bounds(f'{year}-01')
+    _, end = pf.period_bounds(f'{year}-12')
+    with core.db_session() as db:
+        dec = db.get(pf.AcctPeriod, f'{year}-12')
+        if dec is not None and dec.status == 'CLOSED':
+            return False, (f'งวด ธ.ค. {year + 543} ปิดแล้ว ต้องปิดบัญชีสิ้นปีก่อนปิดงวด ธ.ค. '
+                           '(เปิดงวด ธ.ค. ใหม่ก่อน แล้วจึงปิดบัญชีสิ้นปี)')
+    saas_recognize(core, ctx, f'{year}-12')
+    label = f'ปิดบัญชีสิ้นปี {year + 543}'
+    with core.db_session() as db:
+        pl = pnl(db, start, end)
+        if not any(abs(v) > 0.004 for v in [*pl['rev'].values(), pl['contra'], *pl['exp'].values()]):
+            return False, f'ไม่พบรายได้หรือค่าใช้จ่ายของปี {year + 543}'
+        lines = [(a, v, 0, None, label + ' – รายได้') for a, v in pl['rev'].items()]
+        lines.append(('4910', 0, pl['contra'], None, label + ' – รายการลดรายได้'))
+        lines += [(a, 0, v, None, label + ' – ค่าใช้จ่าย') for a, v in pl['exp'].items()]
+        lines.append(('3200', 0, pl['profit'], None, 'โอนกำไร (ขาดทุน) สุทธิเข้ากำไรสะสม'))
+        je = pf._post(db, 'year_end', str(year), 'YEAR_END', end - timedelta(seconds=1), None, None, None,
+                      pl['profit'], 0, 0, 0, label, lines)
+        if je is None:
+            return False, f'ปี {year + 543} ปิดบัญชีไปแล้ว'
+        core.audit(db, ctx['user_id'], None, 'ACC_YEAR_END_CLOSE', 'year', str(year), str(pl['profit']))
+    return True, f'ปิดบัญชีปี {year + 543} แล้ว กำไร (ขาดทุน) สุทธิ {core.baht(pl["profit"])} โอนเข้ากำไรสะสมเรียบร้อย'

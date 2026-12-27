@@ -38,6 +38,7 @@ import gateway as gw
 import partner_finance as pf
 import accounting as acc
 import vdo_call as vc
+import user_directory as ud
 from sqlalchemy import (
     Boolean,
     Column,
@@ -457,7 +458,7 @@ class EmrSyncLog(Mixin, Base):
 # =============================================================================
 def _all_metadata() -> list:
     return [Base.metadata, da.DBase.metadata, gw.GBase.metadata, pf.PBase.metadata, acc.ABase.metadata,
-            vc.VBase.metadata]
+            vc.VBase.metadata, ud.UBase.metadata]
 
 @st.cache_resource(show_spinner='กำลังเตรียมระบบ...')
 def get_db():
@@ -2495,9 +2496,11 @@ def admin_portal(ctx: dict) -> None:
     st.title('หลังบ้านแพลตฟอร์ม')
     show_flash()
 
-    t1, t2, t3, t4, t5, t6, t7, t8, t9 = st.tabs(['ภาพรวม', 'เทนแนนต์และ KYC', 'การเงินและปิดยอด',
-                                                  'คำขอโอนเงิน', 'Audit log', 'OpenMRS', 'ใบสมัครพาร์ทเนอร์',
-                                                  'เครื่องมือจำลอง', 'บัญชีและการเงินพาร์ทเนอร์'])
+    t1, t2, t3, t4, t5, t6, t7, t8, t9, t10 = st.tabs(['ภาพรวม', 'เทนแนนต์และ KYC', 'การเงินและปิดยอด',
+                                                       'คำขอโอนเงิน', 'Audit log', 'OpenMRS', 'ใบสมัครพาร์ทเนอร์',
+                                                       'เครื่องมือจำลอง', 'บัญชีและการเงินพาร์ทเนอร์',
+                                                       'ทะเบียนผู้ใช้ (PDPA)'])
+    
     with t1:
         with db_session() as db:
             gmv, revenue, tax = db.execute(
@@ -2609,6 +2612,8 @@ def admin_portal(ctx: dict) -> None:
 
     with t9:
         pf.render_finance_admin(core_ns(), ctx)
+    with t10:
+        ud.render_directory(core_ns(), ctx)
         st.divider()
         gw.render_admin_password_reset(core_ns(), ctx)
 # ---------------- เครื่องมือจำลอง ----------------
@@ -2688,6 +2693,12 @@ def page_backoffice() -> None:
         st.error('หน้านี้สำหรับผู้ดูแลแพลตฟอร์มและฝ่ายบัญชีเท่านั้น')
         return
     acc.render_backoffice(core_ns(), ctx)
+
+def page_directory() -> None:
+    ctx = require_login()
+    if ctx:
+        ud.render_page(core_ns(), ctx)
+
 
 def page_vdo() -> None:
     vc.render_page(core_ns())
@@ -2811,9 +2822,11 @@ def render_sidebar(ctx: dict) -> None:
         if ctx['role'] in pf.PARTNER_ROLES and 'account' in PAGES:
             st.page_link(PAGES['account'], label='บัญชีและรายได้ของฉัน', icon='💼')
         if ctx['role'] == 'SUPER_ADMIN' and 'backoffice' in PAGES:
-            st.page_link(PAGES['backoffice'], label='ระบบบัญชีและการเงิน', icon='📊')
+            st.page_link(PAGES['backoffice'], label='ระบบบัญชีและการเงิน', icon='📊')        
+        if 'directory' in PAGES and ud.access(core_ns(), ctx):
+            st.page_link(PAGES['directory'], label='ทะเบียนผู้ใช้และข้อมูลติดต่อ', icon='🗂️')
         st.divider()
-
+        
         st.markdown(f'**{ctx["full_name"]}**')
         st.caption(f'{ROLE_LABEL.get(ctx["role"], ctx["role"])} · {ctx["tenant_name"]}')
         if len(ctx['memberships']) > 1:
@@ -2857,6 +2870,7 @@ def main() -> None:
         'account': st.Page(page_account, title='บัญชีและรายได้ของฉัน', icon='💼', url_path='account'),
         'backoffice': st.Page(page_backoffice, title='ระบบบัญชีและการเงิน', icon='📊', url_path='backoffice'),
         'vdo': st.Page(page_vdo, title='ห้องตรวจออนไลน์', icon='🎥', url_path='vdo'),
+        'directory': st.Page(page_directory, title='ทะเบียนผู้ใช้และข้อมูลติดต่อ', icon='🗂️', url_path='directory'),
 
     })
     _bootstrap_production_admin()
