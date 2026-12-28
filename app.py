@@ -39,6 +39,7 @@ import partner_finance as pf
 import accounting as acc
 import vdo_call as vc
 import user_directory as ud
+import partner_location as pl
 from sqlalchemy import (
     Boolean,
     Column,
@@ -881,7 +882,7 @@ def pay_rx_order(db, ctx: dict, order_id: str) -> tuple[bool, str]:
     order = db.get(RxOrder, order_id)
     if order is None or order.status != 'AWAITING_PAYMENT':
         return False, 'ออเดอร์นี้ชำระไปแล้วหรือไม่พร้อมชำระ'
-        pharmacy = db.get(Pharmacy, order.pharmacy_id)
+    pharmacy = db.get(Pharmacy, order.pharmacy_id)
     rule = pf.rule_for_tenant(db, db.get(Tenant, pharmacy.tenant_id))
     commission = 0.0 if order.source == 'OWN' else rule['platform_pct']
     split = calculate_split(gross_amount=order.drug_amount + order.delivery_fee, drug_amount=order.drug_amount,
@@ -1888,7 +1889,7 @@ def do_login(email: str, password: str) -> None:
     ctx = login_user(email, password)
     if ctx:
         st.session_state.pop('tenant_switcher', None)
-        st.session_state['ctx'] = ctx
+        gw.start_session(core_ns(), ctx)
         st.switch_page(PAGES['portal'])
     st.error('อีเมลหรือรหัสผ่านไม่ถูกต้อง')
 
@@ -2725,7 +2726,7 @@ def page_appointments() -> None:
                 uid = (res.get('metadata') or {}).get('patient_user_id')
                 if uid:
                     with db_session() as db:
-                        st.session_state['ctx'] = build_ctx(db, int(uid))
+                        st.session_state['ctx'] = build_ctx(db, str(uid))
             except Exception:
                 pass
     if not require_login():
@@ -2901,7 +2902,7 @@ def main() -> None:
         if ctx:
             render_sidebar_area(ctx)
             pl.reminder(core_ns(), ctx, PAGES.get('location'))
-        .run()
+    page.run()
 gw.flush_cookie_ops(ON_RENDER)
 
 main()
