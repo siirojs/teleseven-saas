@@ -458,7 +458,7 @@ class EmrSyncLog(Mixin, Base):
 # =============================================================================
 def _all_metadata() -> list:
     return [Base.metadata, da.DBase.metadata, gw.GBase.metadata, pf.PBase.metadata, acc.ABase.metadata,
-            vc.VBase.metadata, ud.UBase.metadata]
+            vc.VBase.metadata, ud.UBase.metadata, pl.LBase.metadata]
 
 @st.cache_resource(show_spinner='กำลังเตรียมระบบ...')
 def get_db():
@@ -2496,11 +2496,11 @@ def admin_portal(ctx: dict) -> None:
     st.title('หลังบ้านแพลตฟอร์ม')
     show_flash()
 
-    t1, t2, t3, t4, t5, t6, t7, t8, t9, t10 = st.tabs(['ภาพรวม', 'เทนแนนต์และ KYC', 'การเงินและปิดยอด',
-                                                       'คำขอโอนเงิน', 'Audit log', 'OpenMRS', 'ใบสมัครพาร์ทเนอร์',
-                                                       'เครื่องมือจำลอง', 'บัญชีและการเงินพาร์ทเนอร์',
-                                                       'ทะเบียนผู้ใช้ (PDPA)'])
-    
+    t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11 = st.tabs(['ภาพรวม', 'เทนแนนต์และ KYC', 'การเงินและปิดยอด',
+                                                            'คำขอโอนเงิน', 'Audit log', 'OpenMRS',
+                                                            'ใบสมัครพาร์ทเนอร์', 'เครื่องมือจำลอง',
+                                                            'บัญชีและการเงินพาร์ทเนอร์', 'ทะเบียนผู้ใช้ (PDPA)',
+                                                            'ตรวจสอบที่ตั้งพาร์ทเนอร์'])
     with t1:
         with db_session() as db:
             gmv, revenue, tax = db.execute(
@@ -2614,6 +2614,9 @@ def admin_portal(ctx: dict) -> None:
         pf.render_finance_admin(core_ns(), ctx)
     with t10:
         ud.render_directory(core_ns(), ctx)
+    with t11:
+        pl.render_admin(core_ns(), ctx)
+
         st.divider()
         gw.render_admin_password_reset(core_ns(), ctx)
 # ---------------- เครื่องมือจำลอง ----------------
@@ -2693,6 +2696,15 @@ def page_backoffice() -> None:
         st.error('หน้านี้สำหรับผู้ดูแลแพลตฟอร์มและฝ่ายบัญชีเท่านั้น')
         return
     acc.render_backoffice(core_ns(), ctx)
+
+def page_location() -> None:
+    ctx = require_login()
+    if ctx:
+        pl.render_partner_page(core_ns(), ctx)
+
+def page_partner_map() -> None:
+    pl.render_public_map(core_ns())
+
 
 def page_directory() -> None:
     ctx = require_login()
@@ -2825,6 +2837,11 @@ def render_sidebar(ctx: dict) -> None:
             st.page_link(PAGES['backoffice'], label='ระบบบัญชีและการเงิน', icon='📊')        
         if 'directory' in PAGES and ud.access(core_ns(), ctx):
             st.page_link(PAGES['directory'], label='ทะเบียนผู้ใช้และข้อมูลติดต่อ', icon='🗂️')
+        if 'location' in PAGES and pl.partner_tenant(core_ns(), ctx):
+            st.page_link(PAGES['location'], label='ที่ตั้งของฉันบนแผนที่', icon='📍')
+        if 'partner_map' in PAGES:
+            st.page_link(PAGES['partner_map'], label='แผนที่พาร์ทเนอร์', icon='🗺️')
+
         st.divider()
         
         st.markdown(f'**{ctx["full_name"]}**')
@@ -2871,6 +2888,8 @@ def main() -> None:
         'backoffice': st.Page(page_backoffice, title='ระบบบัญชีและการเงิน', icon='📊', url_path='backoffice'),
         'vdo': st.Page(page_vdo, title='ห้องตรวจออนไลน์', icon='🎥', url_path='vdo'),
         'directory': st.Page(page_directory, title='ทะเบียนผู้ใช้และข้อมูลติดต่อ', icon='🗂️', url_path='directory'),
+        'location': st.Page(page_location, title='ที่ตั้งของฉันบนแผนที่', icon='📍', url_path='my-location'),
+        'partner_map': st.Page(page_partner_map, title='แผนที่พาร์ทเนอร์', icon='🗺️', url_path='map'),
 
     })
     _bootstrap_production_admin()
@@ -2881,7 +2900,8 @@ def main() -> None:
         render_topnav(ctx)
         if ctx:
             render_sidebar_area(ctx)
-    page.run()
-    gw.flush_cookie_ops(ON_RENDER)
+            pl.reminder(core_ns(), ctx, PAGES.get('location'))
+        .run()
+gw.flush_cookie_ops(ON_RENDER)
 
 main()
