@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="th">
+<html lang="{{ lang }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -228,6 +228,9 @@ footer a:hover{color:#fff}
 @media (prefers-reduced-motion:reduce){*{transition:none !important;scroll-behavior:auto !important}}
 .reg-closed{padding:14px 16px;background:#FFF4E5;color:#7A4100;border-radius:10px;font-size:.88rem;line-height:1.6}
 .reg-closed b{display:block;margin-bottom:2px}
+.t7-lang-switch{display:inline-flex;align-items:center;gap:6px;font-size:.85rem;white-space:nowrap}
+.t7-lang-switch a{text-decoration:none;opacity:.65}
+.t7-lang-switch a.active{font-weight:700;opacity:1;color:var(--brand);text-decoration:underline}
 </style>
 </head>
 {% set annc = c.announcement.enabled and c.announcement.text %}
@@ -249,7 +252,16 @@ footer a:hover{color:#fff}
     </div>
     <a class="logo" href="#top" aria-label="{{ c.general.site_name }} หน้าแรก">{{ logo_block() }}</a>
     <div class="nav-actions">
-      <a class="signin" href="#login">เข้าสู่ระบบ</a>
+      <span class="t7-lang-switch">
+  <a href="?lang=th" class="{{ 'active' if lang == 'th' else '' }}">ไทย</a>
+  <span>|</span>
+  <a href="?lang=en" class="{{ 'active' if lang == 'en' else '' }}">EN</a>
+</span>
+<a class="signin" href="#login">{{ t('nav.login', default='เข้าสู่ระบบ') }}</a>
+<div class="dropdown" id="regDrop">
+<button type="button" class="btn btn-primary btn-sm" data-toggle-drop aria-haspopup="true" aria-expanded="false">
+  {{ t('nav.register', default='ลงทะเบียน') }} <svg class="dd-caret" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+</button>
             <div class="dropdown" id="regDrop">
         <button type="button" class="btn btn-primary btn-sm" data-toggle-drop aria-haspopup="true" aria-expanded="false">
           ลงทะเบียน <svg class="dd-caret" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
@@ -274,8 +286,8 @@ footer a:hover{color:#fff}
     <div class="mobile-menu" id="mobileMenu">
       {% for n in c.nav %}<a href="{{ n.href|safe_href }}">{{ n.label }}</a>{% endfor %}
       {% if c.faq %}<a href="#faq">คำถามที่พบบ่อย</a>{% endif %}
-      <a href="#login">เข้าสู่ระบบ</a>
-      <a href="#register">ลงทะเบียน</a>
+      <a href="#login">{{ t('nav.login', default='เข้าสู่ระบบ') }}</a>
+<a href="#register">{{ t('nav.register', default='ลงทะเบียน') }}</a>
     </div>
   </nav>
 </div>
