@@ -35,6 +35,14 @@ from sqlalchemy import (Boolean, Column, DateTime, Integer, LargeBinary, MetaDat
                         create_engine, func, select, text)
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from werkzeug.middleware.proxy_fix import ProxyFix
+import sys
+from pathlib import Path
+
+_ROOT_DIR = str(Path(__file__).resolve().parent.parent)
+if _ROOT_DIR not in sys.path:
+    sys.path.insert(0, _ROOT_DIR)
+
+import i18n
 
 # =============================================================================
 # 1. ตั้งค่า
@@ -79,6 +87,7 @@ MIME = {
 APP_STATUS = {'NEW': 'ใหม่', 'CONTACTED': 'ติดต่อแล้ว', 'APPROVED': 'อนุมัติ', 'REJECTED': 'ไม่ผ่าน'}
 
 app = Flask(__name__)
+i18n.init_flask(app)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 app.config.update(
     SECRET_KEY=SECRET_KEY or secrets.token_hex(32),

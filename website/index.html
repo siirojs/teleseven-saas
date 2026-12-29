@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="th">
+<html lang="{{ lang }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -197,6 +197,9 @@ footer a:hover{color:#fff}
 .reg-menu a:hover{background:var(--soft)}
 .reg-menu b{display:block;font-size:.88rem;font-weight:600}
 .reg-menu small{display:block;font-size:.76rem;color:var(--muted);line-height:1.45}
+.t7-lang-switch{display:inline-flex;align-items:center;gap:6px;font-size:.85rem;margin-right:10px}
+.t7-lang-switch a{text-decoration:none;opacity:.7}
+.t7-lang-switch a.active{font-weight:700;opacity:1;text-decoration:underline}
 </style>
 </head>
 <body>
@@ -215,7 +218,12 @@ footer a:hover{color:#fff}
       <b>Tele<span>seven</span></b><small>HEALTH</small>
     </a>
     <div class="nav-actions">
-      <a class="signin" href="https://app.teleseven.org/login">เข้าสู่ระบบ</a>
+            <span class="t7-lang-switch">
+        <a href="?lang=th" class="{{ 'active' if lang == 'th' else '' }}">ไทย</a>
+        <span>|</span>
+        <a href="?lang=en" class="{{ 'active' if lang == 'en' else '' }}">EN</a>
+      </span>
+      <a class="signin" href="{{ append_lang('https://app.teleseven.org/login') }}">{{ t('nav.login', default='เข้าสู่ระบบ') }}</a>
       <div class="reg-dd" id="regDD">
   <button class="btn btn-primary btn-sm" type="button" id="regBtn" aria-haspopup="true" aria-expanded="false">ลงทะเบียน ▾</button>
   <div class="reg-menu" role="menu">
