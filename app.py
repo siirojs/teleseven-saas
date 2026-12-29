@@ -40,6 +40,7 @@ import accounting as acc
 import vdo_call as vc
 import user_directory as ud
 import partner_location as pl
+import i18n
 from sqlalchemy import (
     Boolean,
     Column,
@@ -1486,11 +1487,8 @@ STATUS_LABEL = {
     'ACTIVE': 'ใช้งาน', 'PENDING_REVIEW': 'รอตรวจ KYC', 'APPROVED': 'อนุมัติ',
     'SYNCED': 'ส่งเข้า OpenMRS แล้ว', 'FAILED': 'ส่งไม่สำเร็จ', 'PENDING': 'รอส่ง',
 }
-
-
 def sl(status: str | None) -> str:
-    return STATUS_LABEL.get(status or '', status or '-')
-
+    return i18n.label('status', status, STATUS_LABEL)
 
 def baht(value: float | None) -> str:
     return f'฿{(value or 0):,.2f}'
@@ -2826,36 +2824,37 @@ def render_sidebar(ctx: dict) -> None:
         st.markdown('<div class="t7-side-logo">' + brand.img(brand.LOGO_COLOR, 38) + '</div>',
                     unsafe_allow_html=True)
         portal = ROLE_PORTAL.get(ctx['role'])
-        st.page_link(PAGES['home'], label='หน้าแรก', icon='🏠')
-        st.page_link(PAGES['portal'], label='พื้นที่ทำงานของฉัน', icon='🧭')
+        st.page_link(PAGES['home'], label=i18n.t('nav.home', default='หน้าแรก'), icon='🏠')
+        st.page_link(PAGES['portal'], label=i18n.t('nav.portal', default='พื้นที่ทำงานของฉัน'), icon='🧭')
         if portal not in ('PHARMACY', 'PARTNER'):
-            st.page_link(PAGES['appointments'], label='ตารางนัดหมาย', icon='📅')
+            st.page_link(PAGES['appointments'], label=i18n.t('nav.appointments', default='ตารางนัดหมาย'), icon='📅')
         if portal in ('PATIENT', 'DOCTOR', 'CLINIC') and 'vdo' in PAGES:
-            st.page_link(PAGES['vdo'], label='ห้องตรวจออนไลน์', icon='🎥')
+            st.page_link(PAGES['vdo'], label=i18n.t('nav.vdo', default='ห้องตรวจออนไลน์'), icon='🎥')
         if ctx['role'] in pf.PARTNER_ROLES and 'account' in PAGES:
-            st.page_link(PAGES['account'], label='บัญชีและรายได้ของฉัน', icon='💼')
+            st.page_link(PAGES['account'], label=i18n.t('nav.account', default='บัญชีและรายได้ของฉัน'), icon='💼')
         if ctx['role'] == 'SUPER_ADMIN' and 'backoffice' in PAGES:
-            st.page_link(PAGES['backoffice'], label='ระบบบัญชีและการเงิน', icon='📊')        
+            st.page_link(PAGES['backoffice'], label=i18n.t('nav.backoffice', default='ระบบบัญชีและการเงิน'), icon='📊')
         if 'directory' in PAGES and ud.access(core_ns(), ctx):
-            st.page_link(PAGES['directory'], label='ทะเบียนผู้ใช้และข้อมูลติดต่อ', icon='🗂️')
+            st.page_link(PAGES['directory'], label=i18n.t('nav.directory', default='ทะเบียนผู้ใช้และข้อมูลติดต่อ'), icon='🗂️')
         if 'location' in PAGES and pl.partner_tenant(core_ns(), ctx):
-            st.page_link(PAGES['location'], label='ที่ตั้งของฉันบนแผนที่', icon='📍')
+            st.page_link(PAGES['location'], label=i18n.t('nav.location', default='ที่ตั้งของฉันบนแผนที่'), icon='📍')
         if 'partner_map' in PAGES:
-            st.page_link(PAGES['partner_map'], label='แผนที่พาร์ทเนอร์', icon='🗺️')
-
+            st.page_link(PAGES['partner_map'], label=i18n.t('nav.partner_map', default='แผนที่พาร์ทเนอร์'), icon='🗺️')
         st.divider()
-        
+
+        i18n.render_lang_switcher()
+
         st.markdown(f'**{ctx["full_name"]}**')
-        st.caption(f'{ROLE_LABEL.get(ctx["role"], ctx["role"])} · {ctx["tenant_name"]}')
+        st.caption(f'{i18n.label("role", ctx["role"], ROLE_LABEL)} · {ctx["tenant_name"]}')
         if len(ctx['memberships']) > 1:
             keys = [m['key'] for m in ctx['memberships']]
-            labels = {m['key']: f'{m["tenant_name"]} — {ROLE_LABEL.get(m["role"], m["role"])}'
+            labels = {m['key']: f'{m["tenant_name"]} — {i18n.label("role", m["role"], ROLE_LABEL)}'
                       for m in ctx['memberships']}
             st.selectbox('สลับบัญชี / เทนแนนต์', keys, index=keys.index(ctx['active_key']),
                          format_func=labels.get, key='tenant_switcher', on_change=_on_switch)
-        if st.button('ออกจากระบบ'):
+        if st.button(i18n.t('nav.logout', default='ออกจากระบบ')):
             gw.end_session(core_ns())
-            st.switch_page(PAGES['login'])
+            st.switch_page(PAGES['login'])      
         st.divider()
         st.link_button('← กลับหน้าเว็บไซต์ Teleseven', WEBSITE_URL)
 
